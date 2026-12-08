@@ -4,11 +4,12 @@ using UArchitecture = System.Runtime.InteropServices.Architecture;
 
 namespace Nox.CCK.Utils {
 	public enum Architecture : byte {
-		None  = 0,
-		X86   = 1,
-		X64   = 2,
-		Arm   = 3,
-		Arm64 = 4,
+		None   = 0,
+		X86    = 1,
+		X64    = 2,
+		Arm    = 3,
+		Arm64  = 4,
+		Wasm32 = 5,
 	}
 
 	public static class ArchitectureExtensions {
@@ -21,6 +22,7 @@ namespace Nox.CCK.Utils {
 				Architecture.X64   => "x64",
 				Architecture.Arm   => "arm",
 				Architecture.Arm64 => "arm64",
+				Architecture.Wasm32 => "wasm32",
 				_                  => null,
 			};
 
@@ -30,6 +32,7 @@ namespace Nox.CCK.Utils {
 				"x64" or "x86_64" => Architecture.X64,
 				"arm" or "armv7"  => Architecture.Arm,
 				"arm64"           => Architecture.Arm64,
+				"wasm" or "wasm32" => Architecture.Wasm32,
 				_                 => Architecture.None,
 			};
 
@@ -43,7 +46,11 @@ namespace Nox.CCK.Utils {
 			};
 
 		public static Architecture CurrentArchitecture
+#if UNITY_WEBGL && !UNITY_EDITOR
+			=> Architecture.Wasm32;
+#else
 			=> RuntimeInformation.ProcessArchitecture.GetArchitecture();
+#endif
 
 		public static bool IsCompatible(string constraint)
 			=> constraint == "any" || constraint.GetArchitectureFromName() == CurrentArchitecture;

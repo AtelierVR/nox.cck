@@ -5,7 +5,6 @@ using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.RenderGraphModule;
-using UnityEngine.Rendering.RenderGraphModule.Util;
 using UnityEngine.Rendering.Universal;
 using Logger = Nox.CCK.Utils.Logger;
 
@@ -109,7 +108,16 @@ public class OutlineGlowFeature : ScriptableRendererFeature {
 	// ============================================================
 
 	private class OutlineGlowPass : ScriptableRenderPass {
-		private const int PassMask = 0, PassBlur = 1, PassComposite = 2;
+		private const int PassMask = 0, PassBlur = 1, PassComposite = 2, PassCopy = 3;
+
+		/// <summary>
+		/// Format of the mask and blur targets: R16F keeps the blur smooth but is not renderable everywhere
+		/// (a WebGL context without float colour attachments rejects it), where R8 is used instead.
+		/// </summary>
+		private static GraphicsFormat MaskFormat
+			=> SystemInfo.IsFormatSupported(GraphicsFormat.R16_SFloat, GraphicsFormatUsage.Render)
+				? GraphicsFormat.R16_SFloat
+				: GraphicsFormat.R8_UNorm;
 
 		private static readonly int SourceTexId = Shader.PropertyToID("_SourceTex");
 		private static readonly int MaskTexId = Shader.PropertyToID("_MaskTex");
@@ -189,7 +197,7 @@ public class OutlineGlowFeature : ScriptableRendererFeature {
 			var maskDesc = camDesc;
 			maskDesc.depthBufferBits = 0;
 			maskDesc.msaaSamples = 1;
-			maskDesc.graphicsFormat = GraphicsFormat.R16_SFloat;
+			maskDesc.graphicsFormat = MaskFormat;
 
 			var blurDesc = maskDesc;
 			blurDesc.width = Mathf.Max(1, camDesc.width / 2);
@@ -225,15 +233,16 @@ public class OutlineGlowFeature : ScriptableRendererFeature {
 			AddFullscreenPass(rg, "OutlineGlow BlurV", blurA, default, default, blurB, PassBlur, new Vector4(0, 1, 0, 0), false, _blocks[1]);
 
 			// ============ 3. COMPOSITE ============
-			rg.AddCopyPass(color, copy, "OutlineGlow Copy");
+			AddFullscreenPass(rg, "OutlineGlow Copy", color, default, default, copy, PassCopy, Vector4.zero, true, _blocks[3]);
 			AddFullscreenPass(rg, "OutlineGlow Composite", copy, mask, blurB, color, PassComposite, Vector4.zero, true, _blocks[2]);
 		}
 
 		/// <summary>
-		/// One <see cref="MaterialPropertyBlock"/> per fullscreen pass, created once: the pass is reused for
-		/// every camera and every frame, and allocating them per record cost three objects per camera.
+		/// One <see cref="MaterialPropertyBlock"/> per fullscreen pass, created once: the passes are reused for
+		/// every camera and every frame, and allocating them per record cost one object per pass per camera.
 		/// </summary>
 		private readonly MaterialPropertyBlock[] _blocks = {
+			new MaterialPropertyBlock(),
 			new MaterialPropertyBlock(),
 			new MaterialPropertyBlock(),
 			new MaterialPropertyBlock()

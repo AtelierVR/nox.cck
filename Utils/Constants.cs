@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using UnityEngine;
 
 namespace Nox.CCK.Utils {
 	public class Constants {
@@ -16,9 +17,8 @@ namespace Nox.CCK.Utils {
 		public static string AppPath {
 			get {
 				if (_appPath != null) return _appPath;
-				var dir = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)
-					+ (PlatformExtensions.CurrentPlatform == Platform.Windows ? "/.nox/" : "/nox/");
-				if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+				var dir = RootDirectory;
+				EnsureDirectory(dir);
 				return _appPath = dir;
 			}
 		}
@@ -27,7 +27,7 @@ namespace Nox.CCK.Utils {
 			get {
 				if (_cachePath != null) return _cachePath;
 				var dir = Path.Combine(AppPath, "cache");
-				if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+				EnsureDirectory(dir);
 				return _cachePath = dir;
 			}
 		}
@@ -36,8 +36,33 @@ namespace Nox.CCK.Utils {
 			get {
 				if (_configPath != null) return _configPath;
 				var dir = Path.Combine(AppPath, "config");
-				if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+				EnsureDirectory(dir);
 				return _configPath = dir;
+			}
+		}
+
+		/// <summary>
+		/// Root of the writable data. WebGL has neither an application data folder nor a synchronous file
+		/// system: the path is mapped onto <see cref="Application.persistentDataPath"/> (IndexedDB), which
+		/// only the browser-backed loaders can actually read.
+		/// </summary>
+		private static string RootDirectory {
+			get {
+#if UNITY_WEBGL && !UNITY_EDITOR
+				return Path.Combine(Application.persistentDataPath, "nox");
+#else
+				return Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)
+					+ (PlatformExtensions.CurrentPlatform == Platform.Windows ? "/.nox/" : "/nox/");
+#endif
+			}
+		}
+
+		private static void EnsureDirectory(string dir) {
+			try {
+				if (!Directory.Exists(dir))
+					Directory.CreateDirectory(dir);
+			} catch (Exception) {
+				// WebGL builds have no writable file system: callers have to tolerate an unusable path.
 			}
 		}
 

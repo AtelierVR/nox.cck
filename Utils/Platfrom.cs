@@ -40,6 +40,9 @@ namespace Nox.CCK.Utils
         public static Platform VisionOS
             => new("visionos", "visionOS");
 
+        public static Platform WebGL
+            => new("webgl", "WebGL");
+
         public static Platform From(string name, string display = null)
             => new(name, display);
 
@@ -73,8 +76,24 @@ namespace Nox.CCK.Utils
             => new[]
             {
                 Platform.None, Platform.Windows, Platform.Linux, Platform.MacOS,
-                Platform.Android, Platform.IOS, Platform.VisionOS,
+                Platform.Android, Platform.IOS, Platform.VisionOS, Platform.WebGL,
             };
+
+        /// <summary>
+        /// Architecture a build for this platform targets, when it is not the one of this machine
+        /// (an Android or WebGL build made from a Windows editor). Used to evaluate the architecture
+        /// constraints of a mod without depending on the host process.
+        /// </summary>
+        public static Architecture DefaultArchitecture(this Platform platform) {
+            if (platform == Platform.Windows)  return Architecture.X64;
+            if (platform == Platform.Linux)    return Architecture.X64;
+            if (platform == Platform.MacOS)    return Architecture.X64;
+            if (platform == Platform.Android)  return Architecture.Arm64;
+            if (platform == Platform.IOS)      return Architecture.Arm64;
+            if (platform == Platform.VisionOS) return Architecture.Arm64;
+            if (platform == Platform.WebGL)    return Architecture.Wasm32;
+            return Architecture.None;
+        }
 
         public static string GetPlatformName(this Platform platform)
             => platform.Name;
@@ -83,7 +102,7 @@ namespace Nox.CCK.Utils
         /// Convertit en <see cref="Platform"/> une chaîne : un nom, un alias (<c>windows</c>,
         /// <c>win64</c>, <c>osx</c>, <c>mac</c>, <c>xros</c>...), un libellé affiché
         /// (<see cref="Platform.Display"/>) ou, pour les scènes/prefabs antérieurs au passage de
-        /// l'<c>enum Platform</c>, son ancien identifiant (<c>"0"</c> = None ... <c>"6"</c> = VisionOS,
+        /// l'<c>enum Platform</c>, son ancien identifiant (<c>"0"</c> = None ... <c>"7"</c> = WebGL,
         /// dans l'ordre de <see cref="All"/>). Toute valeur inconnue donne <see cref="Platform.None"/> :
         /// les plateformes forment un ensemble fermé, contrairement aux moteurs (<see cref="Engine.From"/>).
         /// </summary>
@@ -99,6 +118,7 @@ namespace Nox.CCK.Utils
                 "win" or "win32" or "win64" => Platform.Windows,
                 "osx" or "mac" => Platform.MacOS,
                 "xros" => Platform.VisionOS,
+                "web" or "wasm" or "webglplayer" => Platform.WebGL,
                 _ => Platform.None,
             };
         }
@@ -163,6 +183,7 @@ namespace Nox.CCK.Utils
                 URuntimePlatform.IPhonePlayer => Platform.IOS,
                 URuntimePlatform.Android => Platform.Android,
                 URuntimePlatform.VisionOS => Platform.VisionOS,
+                URuntimePlatform.WebGLPlayer => Platform.WebGL,
                 _ => Platform.None
             };
 
@@ -179,6 +200,7 @@ namespace Nox.CCK.Utils
                 BuildTarget.Android => Platform.Android,
                 BuildTarget.iOS => Platform.IOS,
                 BuildTarget.VisionOS => Platform.VisionOS,
+                BuildTarget.WebGL => Platform.WebGL,
                 _ => Platform.None,
             };
 
@@ -189,6 +211,7 @@ namespace Nox.CCK.Utils
             if (platform == Platform.Android)  return BuildTarget.Android;
             if (platform == Platform.IOS)      return BuildTarget.iOS;
             if (platform == Platform.VisionOS) return BuildTarget.VisionOS;
+            if (platform == Platform.WebGL)    return BuildTarget.WebGL;
             return BuildTarget.NoTarget;
         }
 
