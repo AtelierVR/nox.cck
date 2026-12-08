@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using Nox.CCK.Mods.Libs;
 
 namespace Nox.CCK.Security {
 	/// <summary>
@@ -10,6 +11,16 @@ namespace Nox.CCK.Security {
 	/// ceremony itself.
 	/// </summary>
 	public static class Passkey {
+		/// <summary>
+		/// Hands the library API of the mod to the native plugin, which loads it through the loader like any other
+		/// native library. Without it no ceremony can run outside a page, where the browser drives them.
+		/// </summary>
+		public static void Configure(ILibAPI libs) {
+#if UNITY_STANDALONE || UNITY_EDITOR
+			NativePasskey.Configure(libs);
+#endif
+		}
+
 		/// <summary>
 		/// The player can run the ceremonies: the browser drives them in WebGL, the native plugin drives Windows
 		/// Hello and the system authenticators elsewhere.
