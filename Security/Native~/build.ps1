@@ -31,7 +31,7 @@ try {
 
     $outputs = @(
         (Join-Path $PSScriptRoot 'build')
-        (Join-Path $PSScriptRoot '..\..\..\..\Assets\StreamingAssets')
+        (Join-Path $PSScriptRoot (Join-Path '..\..\Plugins' (Get-PluginFolder $Target)))
     )
 
     foreach ($output in $outputs) {
