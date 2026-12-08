@@ -1,15 +1,18 @@
+using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace Nox.CCK.Language {
 	public class TextLanguage : MonoBehaviour {
-		public string   key;
+		public string key;
 		public string[] arguments;
 
 		private string text
 			=> LanguageManager.Get(key, arguments);
 
-		private TMPro.TMP_Text      _tmp;
-		private UnityEngine.UI.Text _text;
+		private TMP_Text _tmp;
+		private Text _text;
+		private string _applied;
 
 		private void Awake()
 			=> CacheTarget();
@@ -37,18 +40,28 @@ namespace Nox.CCK.Language {
 		/// path of every animated text.
 		/// </summary>
 		private void CacheTarget() {
-			_tmp   = GetComponent<TMPro.TextMeshProUGUI>();
-			_text  = _tmp == null ? GetComponent<UnityEngine.UI.Text>() : null;
+			_tmp = GetComponent<TextMeshProUGUI>();
+			_text = _tmp == null
+				? GetComponent<Text>()
+				: null;
+			_applied = null;
 		}
 
 		public void UpdateText() {
 			if (_tmp == null && _text == null)
 				CacheTarget();
 
+			var value = text;
+
+			if (value == _applied)
+				return;
+
+			_applied = value;
+
 			if (_tmp != null)
-				_tmp.text = text;
+				_tmp.text = value;
 			else if (_text != null)
-				_text.text = text;
+				_text.text = value;
 		}
 
 		public void UpdateText(string[] args) {
