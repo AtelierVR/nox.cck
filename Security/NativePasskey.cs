@@ -9,13 +9,14 @@ using Nox.CCK.Utils;
 
 namespace Nox.CCK.Security {
 	/// <summary>
-	/// Drives the native plugin written in Rust: it runs the WebAuthn ceremonies through Windows Hello or a
+	/// One handle on the native plugin written in Rust: it runs the WebAuthn ceremonies through Windows Hello or a
 	/// FIDO2 security key. The binary ships with this package (Plugins/&lt;platform&gt;/&lt;arch&gt;) and is opened
-	/// through the loader's library API, which resolves it in the folders of the mod that configured the passkeys
-	/// and keeps the module loaded for the rest of the process, like every other native library.
+	/// through the library API of the mod that owns this instance, which resolves it in the folders of that mod and
+	/// keeps the module loaded for the rest of the process.
 	/// </summary>
-	internal static class NativePasskey {
-		private const string Library = "nox_passkey";
+	internal sealed class NativePasskey {
+		internal const string Library = "nox_passkey";
+
 		private const string Tag = nameof(NativePasskey);
 
 		[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -34,40 +35,28 @@ namespace Nox.CCK.Security {
 		[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 		private delegate void Free(IntPtr value);
 
-		private static ILibAPI _libs;
-		private static IntPtr _window;
-		private static bool _resolved;
-		private static bool _loaded;
+		private readonly ILibAPI _libs;
 
-		private static Available _available;
-		private static Ceremony _register;
-		private static Ceremony _authenticate;
-		private static LastError _lastError;
-		private static Free _free;
+		private IntPtr _window;
+		private bool _resolved;
+		private bool _loaded;
 
-		/// <summary>
-		/// Library API of the mod that runs the ceremonies, which is the one that owns the folders the plugin is
-		/// loaded from. Without it the native plugin is never opened.
-		/// </summary>
-		internal static void Configure(ILibAPI libs) {
-			_libs = libs;
-			_resolved = false;
-			_loaded = false;
+		private Available _available;
+		private Ceremony _register;
+		private Ceremony _authenticate;
+		private LastError _lastError;
+		private Free _free;
 
-			_available = null;
-			_register = null;
-			_authenticate = null;
-			_lastError = null;
-			_free = null;
-		}
+		internal NativePasskey(ILibAPI libs)
+			=> _libs = libs;
 
-		internal static bool IsAvailable
+		internal bool IsAvailable
 			=> Resolve() && _available() != 0;
 
-		internal static UniTask<string> Run(bool create, string options, CancellationToken token, string pin = null)
+		internal UniTask<string> Run(bool create, string options, CancellationToken token, string pin = null)
 			=> UniTask.RunOnThreadPool(() => Call(create, options, pin), cancellationToken: token);
 
-		private static string Call(bool create, string options, string pin) {
+		private string Call(bool create, string options, string pin) {
 			if (!Resolve())
 				throw new DllNotFoundException("The passkey plugin is not available.");
 
@@ -83,7 +72,7 @@ namespace Nox.CCK.Security {
 			}
 		}
 
-		private static string Error() {
+		private string Error() {
 			var message = _lastError();
 
 			if (message == IntPtr.Zero)
@@ -97,7 +86,7 @@ namespace Nox.CCK.Security {
 		}
 
 		/// <summary>The window Windows anchors its authenticator dialog on: the other systems have none.</summary>
-		private static IntPtr Window() {
+		private IntPtr Window() {
 			if (_window != IntPtr.Zero || !RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 				return _window;
 
@@ -111,7 +100,7 @@ namespace Nox.CCK.Security {
 			return _window;
 		}
 
-		private static bool Resolve() {
+		private bool Resolve() {
 			if (_resolved)
 				return _loaded;
 
@@ -119,7 +108,7 @@ namespace Nox.CCK.Security {
 
 			if (_libs == null) {
 				Logger.LogDebug(
-					"The passkey plugin was not configured: call Passkey.Configure with the library API of the mod.",
+					"The passkey plugin has no library API: create the instance with Passkey.Create.",
 					tag: Tag
 				);
 
@@ -152,7 +141,7 @@ namespace Nox.CCK.Security {
 			return _loaded;
 		}
 
-		private static T Bind<T>(string name) where T : Delegate {
+		private T Bind<T>(string name) where T : Delegate {
 			var pointer = _libs.GetSymbol(Library, name);
 
 			return pointer == IntPtr.Zero
