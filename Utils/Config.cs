@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading;
 using Cysharp.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -37,6 +38,10 @@ namespace Nox.CCK.Utils {
 
 		private JObject _jsonObject = new();
 		private string _path;
+		private bool   _saveQueued;
+
+		/// <summary>Serialises the writes of the config files: a save may run on the thread pool.</summary>
+		private static readonly object _writeGate = new();
 
 
 		/// <summary>
@@ -171,9 +176,12 @@ namespace Nox.CCK.Utils {
 #endif
 
 		public bool Has(string propertyName)
-			=> Has(propertyName.Split('.'));
+			=> propertyName != null && Has(propertyName.Split('.'));
 
 		public bool Has(string[] propertyPathName) {
+			if (!IsUsablePath(propertyPathName))
+				return false;
+
 			JToken current = _jsonObject;
 
 			for (var i = 0; i < propertyPathName.Length; i++) {
@@ -187,10 +195,20 @@ namespace Nox.CCK.Utils {
 			return true;
 		}
 
+		/// <summary>
+		/// A path is usable when it is not empty and holds no null segment: <see cref="JToken"/>'s indexer
+		/// throws on a null key, and a missing segment only means there is no such setting.
+		/// </summary>
+		private static bool IsUsablePath(string[] propertyPathName)
+			=> propertyPathName is { Length: > 0 } && Array.IndexOf(propertyPathName, null) < 0;
+
 		public JToken Get(string propertyName)
-			=> Get(propertyName.Split('.'));
+			=> propertyName == null ? null : Get(propertyName.Split('.'));
 
 		public JToken Get(string[] propertyPathName) {
+			if (!IsUsablePath(propertyPathName))
+				return null;
+
 			JToken current = _jsonObject;
 
 			for (var i = 0; i < propertyPathName.Length - 1; i++) {
@@ -231,6 +249,11 @@ namespace Nox.CCK.Utils {
 			=> Set(propertyName.Split('.'), value);
 
 		public void Set<T>(string[] propertyPathName, T value) {
+			if (!IsUsablePath(propertyPathName)) {
+				Logger.LogWarning($"Ignoring a setting write on an invalid path: [{string.Join(".", propertyPathName ?? Array.Empty<string>())}]", nameof(Config));
+				return;
+			}
+
 			var current = _jsonObject;
 			for (var i = 0; i < propertyPathName.Length - 1; i++) {
 				var child = current[propertyPathName[i]];
@@ -261,6 +284,9 @@ namespace Nox.CCK.Utils {
 			=> Remove(propertyName.Split('.'));
 
 		public void Remove(string[] propertyPathName) {
+			if (!IsUsablePath(propertyPathName))
+				return;
+
 			var current = _jsonObject;
 			for (var i = 0; i < propertyPathName.Length - 1; i++) {
 				var child = current[propertyPathName[i]];
@@ -313,17 +339,73 @@ namespace Nox.CCK.Utils {
 			}
 		}
 
-		/// <summary>Writes the config to disk on the calling thread (the change is persisted when this returns).</summary>
+		/// <summary>
+		/// Writes the config to disk (the change is persisted when this returns). Outside play mode the write is
+		/// immediate; in game it is coalesced to one write per frame, off the main thread: a dragged slider
+		/// asked for a full rewrite of the file on every tick.
+		/// </summary>
 		public Config Save() {
-			File.WriteAllText(_path, _jsonObject.ToString(Formatting.Indented));
-			return Saved();
+			if (!Application.isPlaying) {
+				WriteAtomic(_path, _jsonObject.ToString(Formatting.Indented));
+				return Saved();
+			}
+
+			if (!_saveQueued) {
+				_saveQueued = true;
+				SaveLater(this).Forget();
+			}
+
+			return this;
+		}
+
+		private static async UniTaskVoid SaveLater(Config config) {
+			try {
+				await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
+			} catch (Exception) {
+				config._saveQueued = false;
+				return;
+			}
+
+			config._saveQueued = false;
+
+			try {
+				await config.SaveAsync();
+			} catch (Exception exception) {
+				Logger.LogException(exception, nameof(Config));
+			}
 		}
 
 		/// <summary>Same as <see cref="Save"/>, with the write moved off the main thread.</summary>
 		public async UniTask<Config> SaveAsync() {
 			var json = _jsonObject.ToString(Formatting.Indented);
-			await UniTask.RunOnThreadPool(() => File.WriteAllText(_path, json));
+			await UniTask.RunOnThreadPool(() => WriteAtomic(_path, json));
 			return Saved();
+		}
+
+		/// <summary>
+		/// Serialises the writes of every config on one lock, then swaps a temporary file in place: two saves
+		/// (a queued one and a direct one, or the editor watcher reading) cannot hold the same file open, and a
+		/// reader never sees a half-written config.
+		/// </summary>
+		private static void WriteAtomic(string path, string json) {
+			lock (_writeGate) {
+				var temporary = path + ".tmp";
+
+				for (var attempt = 0; ; attempt++) {
+					try {
+						File.WriteAllText(temporary, json);
+
+						if (File.Exists(path))
+							File.Replace(temporary, path, null);
+						else
+							File.Move(temporary, path);
+
+						return;
+					} catch (IOException) when (attempt < 5) {
+						Thread.Sleep(20 * (attempt + 1));
+					}
+				}
+			}
 		}
 
 		/// <summary>Remembers the write time, so the editor watcher ignores our own write.</summary>
