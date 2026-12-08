@@ -73,14 +73,18 @@ namespace Nox.CCK.Utils {
 		public static UnitSystem SystemFor(string language = null) {
 			if (string.IsNullOrEmpty(language))
 				try {
-					return RegionInfo.CurrentRegion.IsMetric ? UnitSystem.Metric : UnitSystem.Imperial;
+					return RegionInfo.CurrentRegion.IsMetric
+						? UnitSystem.Metric
+						: UnitSystem.Imperial;
 				} catch (Exception) {
 					// Not exposed by every runtime (invariant globalization, stripped IL2CPP): use the tag below.
 				}
 
 			foreach (var tag in Chain(language))
 				try {
-					return new RegionInfo(tag).IsMetric ? UnitSystem.Metric : UnitSystem.Imperial;
+					return new RegionInfo(tag).IsMetric
+						? UnitSystem.Metric
+						: UnitSystem.Imperial;
 				} catch (Exception) {
 					// A neutral tag ("fr") carries no region: the next one of the chain is tried.
 				}
@@ -90,7 +94,9 @@ namespace Nox.CCK.Utils {
 
 		/// <summary>Language of the caller, or <see cref="DefaultLanguage"/> when none is given.</summary>
 		public static string Resolve(string language = null)
-			=> string.IsNullOrEmpty(language) ? DefaultLanguage : language;
+			=> string.IsNullOrEmpty(language)
+				? DefaultLanguage
+				: language;
 
 		/// <summary>
 		/// Tags a locale is looked up in, from the most specific to the most generic: "fr-CA" gives "fr-CA", "fr",
@@ -140,7 +146,9 @@ namespace Nox.CCK.Utils {
 		/// <summary>Symbol or name of a unit, without any value.</summary>
 		public static string Symbol(Unit unit, UnitDisplay display = UnitDisplay.Short, string language = null) {
 			var label = LabelOf(Get(unit), language);
-			return display == UnitDisplay.Long ? label.Plural : label.Symbol;
+			return display == UnitDisplay.Long
+				? label.Plural
+				: label.Symbol;
 		}
 
 		/// <summary>Value converted between two units of the same dimension.</summary>
@@ -162,7 +170,9 @@ namespace Nox.CCK.Utils {
 		public static string Format(double value, Unit unit, UnitDisplay display = UnitDisplay.Short, string language = null, int? decimals = null) {
 			var label = LabelOf(Get(unit), language);
 			var text = display == UnitDisplay.Long
-				? Math.Abs(Math.Abs(value) - 1) < 1e-9 ? label.Singular : label.Plural
+				? Math.Abs(Math.Abs(value) - 1) < 1e-9
+					? label.Singular
+					: label.Plural
 				: label.Symbol;
 
 			return FormatNumber(value, decimals ?? AutoDecimals(value), language) + "\u00A0" + text;
@@ -174,13 +184,19 @@ namespace Nox.CCK.Utils {
 			var magnitude = Math.Abs(value);
 			var index = 0;
 
-			while (magnitude >= 1024 && index < ByteUnits.Length - 1) {
+			while (magnitude >= 1024 && index < _byteUnits.Length - 1) {
 				value /= 1024;
 				magnitude /= 1024;
 				index++;
 			}
 
-			return Format(value, ByteUnits[index], UnitDisplay.Short, language, decimals ?? (magnitude >= 100 ? 0 : 1));
+			return Format(
+				value,
+				_byteUnits[index],
+				UnitDisplay.Short,
+				language,
+				decimals ?? (magnitude >= 100 ? 0 : 1)
+			);
 		}
 
 		/// <summary>Length in the unit system of the region: mm, cm, m, km, or in, ft, mi.</summary>
@@ -247,11 +263,20 @@ namespace Nox.CCK.Utils {
 
 		private static int AutoDecimals(double value) {
 			var magnitude = Math.Abs(value);
-			return magnitude >= 100 ? 0 : magnitude >= 10 ? 1 : 2;
+			return magnitude >= 100
+				? 0
+				: magnitude >= 10
+					? 1
+					: 2;
 		}
 
-		private static readonly Unit[] ByteUnits = {
-			Unit.Byte, Unit.Kilobyte, Unit.Megabyte, Unit.Gigabyte, Unit.Terabyte, Unit.Petabyte,
+		private static readonly Unit[] _byteUnits = {
+			Unit.Byte,
+			Unit.Kilobyte,
+			Unit.Megabyte,
+			Unit.Gigabyte,
+			Unit.Terabyte,
+			Unit.Petabyte,
 		};
 
 		/// <summary>A unit written for a language: symbol plus the singular and the plural of its name.</summary>
@@ -261,17 +286,17 @@ namespace Nox.CCK.Utils {
 			public readonly string Plural;
 
 			public Label(string symbol, string singular, string plural) {
-				Symbol   = symbol;
+				Symbol = symbol;
 				Singular = singular;
-				Plural   = plural;
+				Plural = plural;
 			}
 		}
 
 		private sealed class Definition {
-			public Dimension        Dimension;
-			public double           Factor;
-			public double           Offset;
-			public Label            Neutral;
+			public Dimension Dimension;
+			public double Factor;
+			public double Offset;
+			public Label Neutral;
 			public Dictionary<string, Label> Localized;
 		}
 
@@ -285,28 +310,30 @@ namespace Nox.CCK.Utils {
 		}
 
 		private static Definition Get(Unit unit) {
-			if (Definitions.TryGetValue(unit, out var definition))
+			if (_definitions.TryGetValue(unit, out var definition))
 				return definition;
 
 			throw new ArgumentOutOfRangeException(nameof(unit), unit, "No definition for this unit.");
 		}
 
-		private static readonly Dictionary<Unit, Definition> Definitions = Build();
+		private static readonly Dictionary<Unit, Definition> _definitions = Build();
 
 		private static Dictionary<Unit, Definition> Build() {
 			var units = new Dictionary<Unit, Definition>((int)Unit.Petabyte + 1);
 
 			void Add(Unit unit, Dimension dimension, double factor, double offset, Label neutral, (string Language, Label Label)[] localized) {
-				var labels = localized.Length == 0 ? null : new Dictionary<string, Label>(localized.Length);
+				var labels = localized.Length == 0
+					? null
+					: new Dictionary<string, Label>(localized.Length);
 
 				foreach (var (language, label) in localized)
 					labels[language] = label;
 
 				units[unit] = new Definition {
 					Dimension = dimension,
-					Factor    = factor,
-					Offset    = offset,
-					Neutral   = neutral,
+					Factor = factor,
+					Offset = offset,
+					Neutral = neutral,
 					Localized = labels,
 				};
 			}
@@ -329,46 +356,224 @@ namespace Nox.CCK.Utils {
 			void Data(Unit unit, double factor, Label neutral, params (string, Label)[] localized)
 				=> Add(unit, Dimension.Data, factor, 0, neutral, localized);
 
-			Length(Unit.Millimeter, 0.001, new Label("mm", "millimeter", "millimeters"), ("fr", new Label("mm", "millimètre", "millimètres")));
-			Length(Unit.Centimeter, 0.01, new Label("cm", "centimeter", "centimeters"), ("fr", new Label("cm", "centimètre", "centimètres")));
-			Length(Unit.Meter, 1, new Label("m", "meter", "meters"), ("fr", new Label("m", "mètre", "mètres")));
-			Length(Unit.Kilometer, 1000, new Label("km", "kilometer", "kilometers"), ("fr", new Label("km", "kilomètre", "kilomètres")));
-			Length(Unit.Inch, 0.0254, new Label("in", "inch", "inches"), ("fr", new Label("po", "pouce", "pouces")));
-			Length(Unit.Foot, 0.3048, new Label("ft", "foot", "feet"), ("fr", new Label("pi", "pied", "pieds")));
-			Length(Unit.Yard, 0.9144, new Label("yd", "yard", "yards"), ("fr", new Label("yd", "yard", "yards")));
-			Length(Unit.Mile, 1609.344, new Label("mi", "mile", "miles"), ("fr", new Label("mi", "mile", "miles")));
-			Length(Unit.NauticalMile, 1852, new Label("nmi", "nautical mile", "nautical miles"), ("fr", new Label("nmi", "mille marin", "milles marins")));
+			Length(
+				Unit.Millimeter,
+				0.001,
+				new Label("mm", "millimeter", "millimeters"),
+				("fr", new Label("mm", "millimètre", "millimètres"))
+			);
+			Length(
+				Unit.Centimeter,
+				0.01,
+				new Label("cm", "centimeter", "centimeters"),
+				("fr", new Label("cm", "centimètre", "centimètres"))
+			);
+			Length(
+				Unit.Meter,
+				1,
+				new Label("m", "meter", "meters"),
+				("fr", new Label("m", "mètre", "mètres"))
+			);
+			Length(
+				Unit.Kilometer,
+				1000,
+				new Label("km", "kilometer", "kilometers"),
+				("fr", new Label("km", "kilomètre", "kilomètres"))
+			);
+			Length(
+				Unit.Inch,
+				0.0254,
+				new Label("in", "inch", "inches"),
+				("fr", new Label("po", "pouce", "pouces"))
+			);
+			Length(
+				Unit.Foot,
+				0.3048,
+				new Label("ft", "foot", "feet"),
+				("fr", new Label("pi", "pied", "pieds"))
+			);
+			Length(
+				Unit.Yard,
+				0.9144,
+				new Label("yd", "yard", "yards"),
+				("fr", new Label("yd", "yard", "yards"))
+			);
+			Length(
+				Unit.Mile,
+				1609.344,
+				new Label("mi", "mile", "miles"),
+				("fr", new Label("mi", "mile", "miles"))
+			);
+			Length(
+				Unit.NauticalMile,
+				1852,
+				new Label("nmi", "nautical mile", "nautical miles"),
+				("fr", new Label("nmi", "mille marin", "milles marins"))
+			);
 
-			Mass(Unit.Gram, 1, new Label("g", "gram", "grams"), ("fr", new Label("g", "gramme", "grammes")));
-			Mass(Unit.Kilogram, 1000, new Label("kg", "kilogram", "kilograms"), ("fr", new Label("kg", "kilogramme", "kilogrammes")));
-			Mass(Unit.Tonne, 1e6, new Label("t", "tonne", "tonnes"), ("fr", new Label("t", "tonne", "tonnes")));
-			Mass(Unit.Ounce, 28.349523125, new Label("oz", "ounce", "ounces"), ("fr", new Label("oz", "once", "onces")));
-			Mass(Unit.Pound, 453.59237, new Label("lb", "pound", "pounds"), ("fr", new Label("lb", "livre", "livres")));
-			Mass(Unit.Stone, 6350.29318, new Label("st", "stone", "stone"), ("fr", new Label("st", "stone", "stones")));
+			Mass(
+				Unit.Gram,
+				1,
+				new Label("g", "gram", "grams"),
+				("fr", new Label("g", "gramme", "grammes"))
+			);
+			Mass(
+				Unit.Kilogram,
+				1000,
+				new Label("kg", "kilogram", "kilograms"),
+				("fr", new Label("kg", "kilogramme", "kilogrammes"))
+			);
+			Mass(
+				Unit.Tonne,
+				1e6,
+				new Label("t", "tonne", "tonnes"),
+				("fr", new Label("t", "tonne", "tonnes"))
+			);
+			Mass(
+				Unit.Ounce,
+				28.349523125,
+				new Label("oz", "ounce", "ounces"),
+				("fr", new Label("oz", "once", "onces"))
+			);
+			Mass(
+				Unit.Pound,
+				453.59237,
+				new Label("lb", "pound", "pounds"),
+				("fr", new Label("lb", "livre", "livres"))
+			);
+			Mass(
+				Unit.Stone,
+				6350.29318,
+				new Label("st", "stone", "stone"),
+				("fr", new Label("st", "stone", "stones"))
+			);
 
-			Volume(Unit.Milliliter, 0.001, new Label("mL", "milliliter", "milliliters"), ("fr", new Label("mL", "millilitre", "millilitres")));
-			Volume(Unit.Liter, 1, new Label("L", "liter", "liters"), ("fr", new Label("L", "litre", "litres")));
-			Volume(Unit.FluidOunce, 0.0295735295625, new Label("fl oz", "fluid ounce", "fluid ounces"), ("fr", new Label("oz liq", "once liquide", "onces liquides")));
-			Volume(Unit.Cup, 0.2365882365, new Label("cup", "cup", "cups"), ("fr", new Label("tasse", "tasse", "tasses")));
-			Volume(Unit.Pint, 0.473176473, new Label("pt", "pint", "pints"), ("fr", new Label("pt", "pinte", "pintes")));
-			Volume(Unit.Quart, 0.946352946, new Label("qt", "quart", "quarts"), ("fr", new Label("qt", "quart", "quarts")));
-			Volume(Unit.Gallon, 3.785411784, new Label("gal", "gallon", "gallons"), ("fr", new Label("gal", "gallon", "gallons")));
+			Volume(
+				Unit.Milliliter,
+				0.001,
+				new Label("mL", "milliliter", "milliliters"),
+				("fr", new Label("mL", "millilitre", "millilitres"))
+			);
+			Volume(
+				Unit.Liter,
+				1,
+				new Label("L", "liter", "liters"),
+				("fr", new Label("L", "litre", "litres"))
+			);
+			Volume(
+				Unit.FluidOunce,
+				0.0295735295625,
+				new Label("fl oz", "fluid ounce", "fluid ounces"),
+				("fr", new Label("oz liq", "once liquide", "onces liquides"))
+			);
+			Volume(
+				Unit.Cup,
+				0.2365882365,
+				new Label("cup", "cup", "cups"),
+				("fr", new Label("tasse", "tasse", "tasses"))
+			);
+			Volume(
+				Unit.Pint,
+				0.473176473,
+				new Label("pt", "pint", "pints"),
+				("fr", new Label("pt", "pinte", "pintes"))
+			);
+			Volume(
+				Unit.Quart,
+				0.946352946,
+				new Label("qt", "quart", "quarts"),
+				("fr", new Label("qt", "quart", "quarts"))
+			);
+			Volume(
+				Unit.Gallon,
+				3.785411784,
+				new Label("gal", "gallon", "gallons"),
+				("fr", new Label("gal", "gallon", "gallons"))
+			);
 
-			Speed(Unit.MeterPerSecond, 1, new Label("m/s", "meter per second", "meters per second"), ("fr", new Label("m/s", "mètre par seconde", "mètres par seconde")));
-			Speed(Unit.KilometerPerHour, 1 / 3.6, new Label("km/h", "kilometer per hour", "kilometers per hour"), ("fr", new Label("km/h", "kilomètre par heure", "kilomètres par heure")));
-			Speed(Unit.MilePerHour, 0.44704, new Label("mph", "mile per hour", "miles per hour"), ("fr", new Label("mph", "mile par heure", "miles par heure")));
-			Speed(Unit.Knot, 0.514444444444444, new Label("kn", "knot", "knots"), ("fr", new Label("nd", "nœud", "nœuds")));
+			Speed(
+				Unit.MeterPerSecond,
+				1,
+				new Label("m/s", "meter per second", "meters per second"),
+				("fr", new Label("m/s", "mètre par seconde", "mètres par seconde"))
+			);
+			Speed(
+				Unit.KilometerPerHour,
+				1 / 3.6,
+				new Label("km/h", "kilometer per hour", "kilometers per hour"),
+				("fr", new Label("km/h", "kilomètre par heure", "kilomètres par heure"))
+			);
+			Speed(
+				Unit.MilePerHour,
+				0.44704,
+				new Label("mph", "mile per hour", "miles per hour"),
+				("fr", new Label("mph", "mile par heure", "miles par heure"))
+			);
+			Speed(
+				Unit.Knot,
+				0.514444444444444,
+				new Label("kn", "knot", "knots"),
+				("fr", new Label("nd", "nœud", "nœuds"))
+			);
 
-			Temperature(Unit.Celsius, 1, 0, new Label("°C", "degree Celsius", "degrees Celsius"), ("fr", new Label("°C", "degré Celsius", "degrés Celsius")));
-			Temperature(Unit.Fahrenheit, 5d / 9, -32, new Label("°F", "degree Fahrenheit", "degrees Fahrenheit"), ("fr", new Label("°F", "degré Fahrenheit", "degrés Fahrenheit")));
-			Temperature(Unit.Kelvin, 1, -273.15, new Label("K", "kelvin", "kelvin"), ("fr", new Label("K", "kelvin", "kelvins")));
+			Temperature(
+				Unit.Celsius,
+				1,
+				0,
+				new Label("°C", "degree Celsius", "degrees Celsius"),
+				("fr", new Label("°C", "degré Celsius", "degrés Celsius"))
+			);
+			Temperature(
+				Unit.Fahrenheit,
+				5d / 9,
+				-32,
+				new Label("°F", "degree Fahrenheit", "degrees Fahrenheit"),
+				("fr", new Label("°F", "degré Fahrenheit", "degrés Fahrenheit"))
+			);
+			Temperature(
+				Unit.Kelvin,
+				1,
+				-273.15,
+				new Label("K", "kelvin", "kelvin"),
+				("fr", new Label("K", "kelvin", "kelvins"))
+			);
 
-			Data(Unit.Byte, 1, new Label("B", "byte", "bytes"), ("fr", new Label("o", "octet", "octets")));
-			Data(Unit.Kilobyte, 1024, new Label("KB", "kilobyte", "kilobytes"), ("fr", new Label("ko", "kilooctet", "kilooctets")));
-			Data(Unit.Megabyte, 1024d * 1024, new Label("MB", "megabyte", "megabytes"), ("fr", new Label("Mo", "mégaoctet", "mégaoctets")));
-			Data(Unit.Gigabyte, 1024d * 1024 * 1024, new Label("GB", "gigabyte", "gigabytes"), ("fr", new Label("Go", "gigaoctet", "gigaoctets")));
-			Data(Unit.Terabyte, 1024d * 1024 * 1024 * 1024, new Label("TB", "terabyte", "terabytes"), ("fr", new Label("To", "téraoctet", "téraoctets")));
-			Data(Unit.Petabyte, 1024d * 1024 * 1024 * 1024 * 1024, new Label("PB", "petabyte", "petabytes"), ("fr", new Label("Po", "pétaoctet", "pétaoctets")));
+			Data(
+				Unit.Byte,
+				1,
+				new Label("B", "byte", "bytes"),
+				("fr", new Label("o", "octet", "octets"))
+			);
+			Data(
+				Unit.Kilobyte,
+				1024,
+				new Label("KB", "kilobyte", "kilobytes"),
+				("fr", new Label("ko", "kilooctet", "kilooctets"))
+			);
+			Data(
+				Unit.Megabyte,
+				1024d * 1024,
+				new Label("MB", "megabyte", "megabytes"),
+				("fr", new Label("Mo", "mégaoctet", "mégaoctets"))
+			);
+			Data(
+				Unit.Gigabyte,
+				1024d * 1024 * 1024,
+				new Label("GB", "gigabyte", "gigabytes"),
+				("fr", new Label("Go", "gigaoctet", "gigaoctets"))
+			);
+			Data(
+				Unit.Terabyte,
+				1024d * 1024 * 1024 * 1024,
+				new Label("TB", "terabyte", "terabytes"),
+				("fr", new Label("To", "téraoctet", "téraoctets"))
+			);
+			Data(
+				Unit.Petabyte,
+				1024d * 1024 * 1024 * 1024 * 1024,
+				new Label("PB", "petabyte", "petabytes"),
+				("fr", new Label("Po", "pétaoctet", "pétaoctets"))
+			);
 
 			return units;
 		}
