@@ -7,11 +7,15 @@ using Cysharp.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.Events;
 using ILogger = UnityEngine.ILogger;
+using System.Text;
+using System.Diagnostics;
+
+
 
 
 #if UNITY_EDITOR
 using UnityEditor;
-using Progress = UnityEditor.Progress;
+using UProgress = UnityEditor.Progress;
 #endif // UNITY_EDITOR
 
 namespace Nox.CCK.Utils {
@@ -49,6 +53,17 @@ namespace Nox.CCK.Utils {
 		// File.Exists + FileInfo stat on every log line. Guarded by FileLock.
 		private static long _logBytes;
 
+		// Lines waiting to be written. A capture showed the line-at-a-time write (with AutoFlush)
+		// costing a syscall per log line on the frame loop, so writes are batched into one flush.
+		private static readonly List<string> PendingLines = new();
+		private static readonly object PendingLock = new();
+		private static bool _flushScheduled;
+
+		// > 0 while this class emits to the Unity console: the console callback must not mirror them back.
+		private static int _echoing;
+		private static bool _capturingUnityLogs;
+		private static bool _unityLogsHooked;
+
 
 		public ILogHandler logHandler { get; set; } = ULogger.unityLogger.logHandler;
 		public bool logEnabled { get; set; } = true;
@@ -64,22 +79,19 @@ namespace Nox.CCK.Utils {
 			Init();
 			IsInitialized = true;
 			ApplyConsoleStackTraceSettings();
+			HookUnityLogs();
 		}
 
 		/// <summary>
-		/// Unity extracts a managed stack trace for every console line, which costs ~0.2 ms per log
-		/// (measured through <c>Debug.ExtractStackTraceNoAlloc</c>: 203 calls over 20 frames in one
-		/// capture). This follows <see cref="DebugStackTrace"/> instead of adding a second knob: that
-		/// flag already decides whether <see cref="Print"/> keeps a trace for the Log/Debug levels,
-		/// and warnings/errors keep Unity's traces either way.
+		/// Logs get no Unity stack trace: its first frames are always Debug.Log and this class, and stripping
+		/// them needs the console "Strip logging callstack" preference. The message carries
+		/// <see cref="FormatTrace"/> instead, with each location wrapped in the markup the console turns into
+		/// a link that opens the file at that line. Warnings, errors, asserts and exceptions keep Unity's own
+		/// trace: they are rare and it is the one the console can jump from.
 		/// </summary>
 		private static void ApplyConsoleStackTraceSettings() {
 			try {
-				var trace = DebugStackTrace ? StackTraceLogType.ScriptOnly : StackTraceLogType.None;
-
-				// UnityEngine.LogType on purpose: LogType here is Nox.CCK.Utils.LogType.
-				Application.SetStackTraceLogType(UnityEngine.LogType.Log, trace);
-				Application.SetStackTraceLogType(UnityEngine.LogType.Assert, trace);
+				Application.SetStackTraceLogType(UnityEngine.LogType.Log, StackTraceLogType.None);
 			} catch (Exception e) {
 				ULogger.LogWarning($"[Logger] Could not change the console stack trace setting: {e.Message}");
 			}
@@ -151,10 +163,10 @@ namespace Nox.CCK.Utils {
 		public static void ShowProgress(string title, string message, float progress, bool background = false) {
 			if (background) {
 				var id = ProgressId;
-				if (id == -1 || !Progress.Exists(id))
-					ProgressId = id = Progress.Start(title, message, Progress.Options.Managed);
+				if (id == -1 || !UProgress.Exists(id))
+					ProgressId = id = UProgress.Start(title, message, UProgress.Options.Managed);
 
-				Progress.Report(id, progress < 0f ? -1f : progress, message);
+				UProgress.Report(id, progress < 0f ? -1f : progress, message);
 			} else {
 				EditorUtility.DisplayProgressBar(title, message, progress);
 			}
@@ -168,8 +180,8 @@ namespace Nox.CCK.Utils {
 		public static void ClearProgress() {
 			var id = ProgressId;
 			if (id != -1) {
-				if (Progress.Exists(id))
-					Progress.Remove(id);
+				if (UProgress.Exists(id))
+					UProgress.Remove(id);
 				ProgressId = -1;
 			}
 
@@ -206,8 +218,8 @@ namespace Nox.CCK.Utils {
 			if (id == -1)
 				return;
 
-			if (Progress.Exists(id)) {
-				Progress.Remove(id);
+			if (UProgress.Exists(id)) {
+				UProgress.Remove(id);
 				ULogger.Log($"[{nameof(Logger)}] Removed the background task left by the previous domain (#{id}).");
 			}
 
@@ -262,7 +274,7 @@ namespace Nox.CCK.Utils {
 
 				_logWriter = new StreamWriter(
 					new FileStream(LogFile, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)
-				) { AutoFlush = true };
+				) { AutoFlush = false };
 
 				LogID = (byte)new System.Random().Next(byte.MinValue, byte.MaxValue);
 				var header = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {LogID:X2}] Logger initialized.";
@@ -273,40 +285,51 @@ namespace Nox.CCK.Utils {
 
 		// == Log methods with various overloads for convenience ==
 
+		[HideInCallstack]
 		public static void Log(object message, string tag = null)
 			=> Print(LogType.Log, message, tag: tag);
 
+		[HideInCallstack]
 		public static void LogWarning(object message, string tag = null)
 			=> Print(LogType.Warning, message, tag: tag);
 
+		[HideInCallstack]
 		public static void LogError(object message, string tag = null)
 			=> Print(LogType.Error, message, tag: tag);
 
+		[HideInCallstack]
 		public static void LogException(Exception exception, string tag = null)
 			=> Print(LogType.Exception, exception, tag: tag);
 
+		[HideInCallstack]
 		public static void LogDebug(object message, string tag = null)
 			=> Print(LogType.Debug, message, tag: tag);
 
 
 		// == Log methods with context ==
 
+		[HideInCallstack]
 		public static void Log(object message, Object context, string tag = null)
 			=> Print(LogType.Log, message, context, tag: tag);
 
+		[HideInCallstack]
 		public static void LogWarning(object message, Object context, string tag = null)
 			=> Print(LogType.Warning, message, context, tag: tag);
 
+		[HideInCallstack]
 		public static void LogError(object message, Object context, string tag = null)
 			=> Print(LogType.Exception, message, context, tag: tag);
 
+		[HideInCallstack]
 		public static void LogException(Exception exception, Object context, string tag = null)
 			=> Print(LogType.Exception, exception, context, tag);
 
+		[HideInCallstack]
 		public static void LogDebug(object message, Object context, string tag = null)
 			=> Print(LogType.Debug, message, context, tag: tag);
 
 		// ILogger interface methods
+		[HideInCallstack]
 		public void LogFormat(UnityEngine.LogType logType, string format, params object[] args) {
 			if (!logEnabled)
 				return;
@@ -314,6 +337,7 @@ namespace Nox.CCK.Utils {
 			Print(ConvertLogType(logType), message);
 		}
 
+		[HideInCallstack]
 		public void LogFormat(UnityEngine.LogType logType, Object context, string format, params object[] args) {
 			if (!logEnabled)
 				return;
@@ -327,42 +351,49 @@ namespace Nox.CCK.Utils {
 			return (int)filterLogType >= (int)logType;
 		}
 
+		[HideInCallstack]
 		public void Log(UnityEngine.LogType logType, object message) {
 			if (!logEnabled)
 				return;
 			Print(ConvertLogType(logType), message);
 		}
 
+		[HideInCallstack]
 		public void Log(UnityEngine.LogType logType, object message, Object context) {
 			if (!logEnabled)
 				return;
 			Print(ConvertLogType(logType), message, context);
 		}
 
+		[HideInCallstack]
 		public void Log(UnityEngine.LogType logType, string tag, object message) {
 			if (!logEnabled)
 				return;
 			Print(ConvertLogType(logType), message, tag: tag);
 		}
 
+		[HideInCallstack]
 		public void Log(UnityEngine.LogType logType, string tag, object message, Object context) {
 			if (!logEnabled)
 				return;
 			Print(ConvertLogType(logType), message, context, tag: tag);
 		}
 
+		[HideInCallstack]
 		public void Log(object message) {
 			if (!logEnabled)
 				return;
 			Print(LogType.Log, message);
 		}
 
+		[HideInCallstack]
 		public void Log(string tag, object message) {
 			if (!logEnabled)
 				return;
 			Print(LogType.Log, message, tag: tag);
 		}
 
+		[HideInCallstack]
 		public void Log(string tag, object message, Object context) {
 			if (!logEnabled)
 				return;
@@ -371,36 +402,42 @@ namespace Nox.CCK.Utils {
 
 
 
+		[HideInCallstack]
 		public void LogWarning(string tag, object message) {
 			if (!logEnabled)
 				return;
 			Print(LogType.Warning, message, tag: tag);
 		}
 
+		[HideInCallstack]
 		public void LogWarning(string tag, object message, Object context) {
 			if (!logEnabled)
 				return;
 			Print(LogType.Warning, message, context, tag: tag);
 		}
 
+		[HideInCallstack]
 		public void LogError(string tag, object message) {
 			if (!logEnabled)
 				return;
 			Print(LogType.Error, message, tag: tag);
 		}
 
+		[HideInCallstack]
 		public void LogError(string tag, object message, Object context) {
 			if (!logEnabled)
 				return;
 			Print(LogType.Error, message, context, tag: tag);
 		}
 
+		[HideInCallstack]
 		public void LogException(Exception exception, Object context) {
 			if (!logEnabled)
 				return;
 			Print(LogType.Exception, exception, context);
 		}
 
+		[HideInCallstack]
 		public void LogException(Exception exception) {
 			if (!logEnabled)
 				return;
@@ -502,7 +539,41 @@ namespace Nox.CCK.Utils {
 #endif
 
 		// ReSharper disable Unity.PerformanceAnalysis
-		public static void Print(LogType type, object message, Object context = null, string tag = null) {
+		[HideInCallstack]
+		public static void Print(
+			LogType type,
+			object message,
+			Object context = null,
+			string tag = null
+		) => PrintCore(
+			type,
+			message,
+			context,
+			tag,
+			echo: true,
+			traceOverride: null
+		);
+
+		/// <summary>
+		/// Whether the lines Unity itself writes to its console (compile errors, warnings of other
+		/// packages, asserts, exceptions) are mirrored into the Nox log.
+		/// </summary>
+		public static bool CaptureUnityLogs { get; set; } = true;
+
+		/// <param name="echo">
+		/// Write the line to the Unity console too. Off when the line comes *from* that console, otherwise
+		/// it would be echoed back forever.
+		/// </param>
+		/// <param name="traceOverride">Stack trace the caller already has (Unity hands one with its lines).</param>
+		[HideInCallstack]
+		private static void PrintCore(
+			LogType type,
+			object message,
+			Object context,
+			string tag,
+			bool echo,
+			string traceOverride
+		) {
 			// Suppressed debug lines bail out before anything else: they used to be converted to a
 			// string and pushed to the OnLog listeners (control clients) even when debug logging is
 			// off, which also made the live stream inconsistent with History (unsuppressed only).
@@ -514,62 +585,43 @@ namespace Nox.CCK.Utils {
 			OnLog.Invoke(type, tag, logMessage, context);
 
 			try {
-				// File info (line numbers) is expensive — only capture it for types that write the stack trace
-				var needsStackTrace = DebugStackTrace || type is LogType.Error or LogType.Warning or LogType.Exception;
-				// Avoid StackTrace entirely for Debug logs when stack trace is not needed —
-				// walking a deep async call stack (UniTask state machines) can take several ms.
 				System.Diagnostics.StackFrame[] frames = null;
 				string stackTraceStr = null;
-				if (needsStackTrace) {
-					var stackTrace = new System.Diagnostics.StackTrace(2, needsStackTrace);
-					frames = stackTrace.GetFrames();
-					stackTraceStr = stackTrace.ToString();
-				}
-				var timestamp = DateTime.Now;
 
-				// Write to file in a separate thread
-				UniTask.Post(() => {
-					try {
-						var methodName = "<UnknownMethod>";
-						var className = "<UnknownClass>";
-
-						if (frames is { Length: > 0 }) {
-							var old = 0;
-							var method = frames[old].GetMethod();
-							methodName = method?.Name ?? methodName;
-							className = method?.DeclaringType?.Name ?? className;
-							while (ShouldSkipFrame(className, methodName) && frames.Length > ++old) {
-								method = frames[old].GetMethod();
-								methodName = method?.Name ?? methodName;
-								className = method?.DeclaringType?.Name ?? className;
-							}
-						}
-
-						lock (FileLock) {
-							if (!IsInitialized) {
-								Init();
-								IsInitialized = true;
-							} else if (_logWriter == null || _logBytes > MaxLogSize) {
-								Init();
-								// Note: Avoid recursive call here, just log directly
-								_logWriter.WriteLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {LogID:X2}] [Log] [Logger.OnLog] Log file exceeded maximum size and was rotated.");
-							}
-
-							// Use the persistent writer — avoids per-call FileStream open/close overhead
-							var line = $"[{timestamp:yyyy-MM-dd HH:mm:ss.fff} {LogID:X2}] [{type}] [{(string.IsNullOrEmpty(tag) ? "" : tag + ":")}{className}.{methodName}] {logMessage}";
-							_logWriter.WriteLine(line);
-							_logBytes += line.Length + Environment.NewLine.Length;
-
-							if (stackTraceStr != null) {
-								_logWriter.WriteLine(stackTraceStr);
-								_logBytes += stackTraceStr.Length + Environment.NewLine.Length;
-							}
-						}
-					} catch (Exception e) {
-						// Can't use custom logging here to avoid infinite recursion
-						ULogger.LogException(e);
+				if (traceOverride != null) {
+					stackTraceStr = traceOverride;
+				} else {
+					var needsStackTrace = DebugStackTrace
+						|| type is LogType.Error
+							or LogType.Warning
+							or LogType.Exception;
+					if (needsStackTrace) {
+						frames = CaptureFrames(DebugStackTrace);
+						stackTraceStr = FormatTrace(frames);
 					}
-				});
+				}
+
+				var timestamp = DateTime.Now;
+				var className  = traceOverride != null ? "Unity" : "<UnknownClass>";
+				var methodName = traceOverride != null ? "Console" : "<UnknownMethod>";
+
+				if (frames is { Length: > 0 })
+					foreach (var frame in frames) {
+						var method = frame.GetMethod();
+						var name = method?.Name;
+
+						if (name == null || IsLoggingFrame(method.DeclaringType))
+							continue;
+
+						methodName = name;
+						className = method.DeclaringType?.Name ?? className;
+
+						if (!ShouldSkipFrame(className, methodName))
+							break;
+					}
+
+				var line = $"[{timestamp:yyyy-MM-dd HH:mm:ss.fff} {LogID:X2}] [{type}] [{(string.IsNullOrEmpty(tag) ? "" : tag + ":")}{className}.{methodName}] {logMessage}";
+				EnqueueWrite(line, stackTraceStr);
 
 				if (History.Count >= MaxLogLines)
 					History.RemoveRange(0, HistoryTrimBatch);
@@ -583,42 +635,301 @@ namespace Nox.CCK.Utils {
 				};
 				History.Add(entry);
 
-				var parsed = ParseToString(entry);
+				if (!echo)
+					return;
 
-				switch (type) {
-					case LogType.Log:
-						ULogger.Log(parsed, context);
-						break;
-					case LogType.Warning:
-						ULogger.LogWarning(parsed, context);
-						break;
-					case LogType.Error:
-						ULogger.LogError(parsed, context);
-						break;
-					case LogType.Debug:
-						ULogger.Log(parsed, context);
-						break;
+				var trace = type is LogType.Log or LogType.Debug or LogType.Editor
+					? FormatTrace(frames, links: true)
+					: null;
+				var parsed = ConsoleMessage(ParseToString(entry), trace, type);
+
+				_echoing++;
+
+				try {
+					switch (type) {
+						case LogType.Log:
+							ULogger.Log(parsed, context);
+							break;
+						case LogType.Warning:
+							ULogger.LogWarning(parsed, context);
+							break;
+						case LogType.Error:
+							ULogger.LogError(parsed, context);
+							break;
+						case LogType.Debug:
+							ULogger.Log(parsed, context);
+							break;
 #if UNITY_EDITOR
-					case LogType.Editor:
-						ULogger.Log(parsed, context);
-						break;
+						case LogType.Editor:
+							ULogger.Log(parsed, context);
+							break;
 #endif
-					case LogType.Assert:
-						ULogger.LogAssertion(parsed, context);
-						break;
-					case LogType.Exception:
-						ULogger.LogError(
-							message is Exception o
-								? new Exception(parsed, o)
-								: new Exception(parsed),
-							context);
-						break;
-					default:
-						ULogger.Log(parsed, context);
-						break;
+						case LogType.Assert:
+							ULogger.LogAssertion(parsed, context);
+							break;
+						case LogType.Exception:
+							ULogger.LogError(
+								message is Exception o
+									? new Exception(parsed, o)
+									: new Exception(parsed),
+								context);
+							break;
+						default:
+							ULogger.Log(parsed, context);
+							break;
+					}
+				} finally {
+					_echoing--;
 				}
 			} catch (Exception e) {
-				ULogger.LogException(e);
+				// Echoing a failure through the Unity console would be mirrored back by OnUnityLog.
+				_capturingUnityLogs = true;
+
+				try {
+					ULogger.LogException(e);
+				} finally {
+					_capturingUnityLogs = false;
+				}
+			}
+		}
+
+		// == File writing ==
+
+		/// <summary>
+		/// Buffers a line (and its trace) and schedules a single flush: writing and flushing line by
+		/// line cost one syscall per log entry, which a capture showed on the frame loop.
+		/// </summary>
+		private static void EnqueueWrite(string line, string trace) {
+			lock (PendingLock) {
+				PendingLines.Add(line);
+
+				if (trace != null)
+					PendingLines.Add(trace);
+			}
+
+			if (_flushScheduled)
+				return;
+
+			_flushScheduled = true;
+			UniTask.Post(FlushWrites);
+		}
+
+		private static void FlushWrites() {
+			_flushScheduled = false;
+
+			string[] lines;
+
+			lock (PendingLock) {
+				if (PendingLines.Count == 0)
+					return;
+
+				lines = PendingLines.ToArray();
+				PendingLines.Clear();
+			}
+
+			try {
+				lock (FileLock) {
+					if (!IsInitialized) {
+						Init();
+						IsInitialized = true;
+					} else if (_logWriter == null || _logBytes > MaxLogSize) {
+						Init();
+						_logWriter.WriteLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {LogID:X2}] [Log] [Logger.OnLog] Log file exceeded maximum size and was rotated.");
+					}
+
+					foreach (var line in lines) {
+						_logWriter.WriteLine(line);
+						_logBytes += line.Length + Environment.NewLine.Length;
+					}
+
+					_logWriter.Flush();
+				}
+			} catch (Exception e) {
+				_capturingUnityLogs = true;
+
+				try {
+					ULogger.LogException(e);
+				} finally {
+					_capturingUnityLogs = false;
+				}
+			}
+		}
+
+		// == Stack traces ==
+
+		/// <summary>
+		/// Console text of a line: Unity no longer builds a trace for logs, so the filtered one is appended
+		/// (and only for the levels whose message carries it).
+		/// </summary>
+		private static string ConsoleMessage(string parsed, string trace, LogType type) {
+			if (trace == null || type is not (LogType.Log or LogType.Debug or LogType.Editor))
+				return parsed;
+
+			return new StringBuilder(parsed.Length + trace.Length + 1)
+				.Append(parsed)
+				.Append('\n')
+				.Append(trace)
+				.ToString();
+		}
+
+		/// <summary>Frames of the current call; <paramref name="withFile"/> resolves pdb file and line.</summary>
+		private static StackFrame[] CaptureFrames(bool withFile) {
+			try {
+				return new StackTrace(2, withFile).GetFrames();
+			} catch {
+				return null;
+			}
+		}
+
+		private const int MaxTraceFrames = 12;
+
+		/// <summary>
+		/// Text of a stack trace: the async plumbing (<see cref="IgnoreStack"/>) and the logging frames
+		/// (<c>UnityEngine.Debug:Log (object,UnityEngine.Object)</c> and this class) are dropped, and only
+		/// the first <see cref="MaxTraceFrames"/> frames are kept. With <paramref name="links"/> each
+		/// location is wrapped in the console hyperlink markup, which opens the file at that line.
+		/// </summary>
+		private static string FormatTrace(StackFrame[] frames, bool links = false) {
+			if (frames == null || frames.Length == 0)
+				return null;
+
+			var buffer = new StringBuilder(256);
+			var written = 0;
+
+			foreach (var frame in frames) {
+				var method = frame.GetMethod();
+				var name = method?.Name;
+
+				if (name == null)
+					continue;
+
+				var type = method.DeclaringType;
+
+				if (IsLoggingFrame(type) || ShouldSkipFrame(type?.Name ?? "", name))
+					continue;
+
+				if (written >= MaxTraceFrames) {
+					buffer.Append("  ... ")
+						.Append(type?.Name)
+						.Append('.')
+						.Append(name)
+						.Append(Environment.NewLine);
+					break;
+				}
+
+				buffer.Append("  at ")
+					.Append(type?.FullName ?? "?")
+					.Append('.')
+					.Append(name);
+
+				var file = frame.GetFileName();
+				var line = frame.GetFileLineNumber();
+				if (!string.IsNullOrEmpty(file) && line > 0) {
+					buffer.Append(" (at ");
+
+					if (links)
+						buffer.Append("<link=\"href='")
+							.Append(file)
+							.Append("' line='")
+							.Append(line)
+							.Append("'>")
+							.Append(file)
+							.Append(':')
+							.Append(line)
+							.Append("</link>)");
+					else
+						buffer.Append(file)
+							.Append(':')
+							.Append(line)
+							.Append(')');
+				}
+
+				buffer.Append(Environment.NewLine);
+				written++;
+			}
+
+			return written == 0
+				? null
+				: buffer.ToString();
+		}
+
+		/// <summary>Frames of the logging chain itself, never useful in a trace.</summary>
+		private static bool IsLoggingFrame(Type type) {
+			if (type == null)
+				return false;
+
+			if (type == typeof(Logger) || type == typeof(ULogger))
+				return true;
+
+			var fullName = type.FullName;
+			return fullName == "UnityEngine.Logger"
+				|| fullName == "UnityEngine.LoggerWrapper";
+		}
+
+		/// <summary>Removes the Unity logging wrapper frames from a trace Unity handed us.</summary>
+		private static string TrimTrace(string trace) {
+			if (string.IsNullOrEmpty(trace))
+				return null;
+
+			var lines = trace.Split('\n');
+			var buffer = new StringBuilder(trace.Length);
+			var kept = 0;
+
+			foreach (var raw in lines) {
+				var line = raw.TrimEnd('\r');
+
+				if (line.Length == 0)
+					continue;
+
+				if (line.Contains("UnityEngine.Debug:Log", StringComparison.Ordinal)
+					|| line.Contains("Nox.CCK.Utils.Logger:", StringComparison.Ordinal))
+					continue;
+
+				buffer.Append(line).Append(Environment.NewLine);
+
+				if (++kept >= MaxTraceFrames)
+					break;
+			}
+
+			return kept == 0
+				? null
+				: buffer.ToString();
+		}
+
+		// == Unity console ==
+
+		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+		private static void HookUnityLogs() {
+			ApplyConsoleStackTraceSettings();
+
+			if (_unityLogsHooked)
+				return;
+
+			_unityLogsHooked = true;
+			Application.logMessageReceived += OnUnityLog;
+		}
+
+		/// <summary>
+		/// Mirrors Unity's own console lines into the Nox log so <c>latest.log</c> has the whole story:
+		/// compile errors, warnings raised by other packages, asserts and exceptions. Plain logs are
+		/// skipped, they are the noisy ones and Nox code already logs through this class.
+		/// </summary>
+		private static void OnUnityLog(string condition, string trace, UnityEngine.LogType type) {
+			if (!CaptureUnityLogs || _capturingUnityLogs || _echoing > 0)
+				return;
+
+			if (type == UnityEngine.LogType.Log || string.IsNullOrEmpty(condition))
+				return;
+
+			if (condition.StartsWith("<b>[", StringComparison.Ordinal))
+				return;
+
+			_capturingUnityLogs = true;
+
+			try {
+				PrintCore(ConvertLogType(type), condition, null, "Unity", echo: false, traceOverride: TrimTrace(trace));
+			} finally {
+				_capturingUnityLogs = false;
 			}
 		}
 
