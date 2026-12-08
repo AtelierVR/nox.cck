@@ -1,0 +1,21 @@
+[package]
+name = "nox-passkey"
+version = "1.0.0"
+edition = "2021"
+description = "Native WebAuthn ceremonies for the Nox client: Windows Hello, FIDO2 keys and any other platform authenticator."
+
+[lib]
+name = "nox_passkey"
+crate-type = ["cdylib"]
+
+[dependencies]
+ciborium = "0.2.2"
+ctap-hid-fido2 = "3.6.1"
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Networking_WindowsWebServices"] }
+
+[profile.release]
+opt-level = 2
+lto = true
