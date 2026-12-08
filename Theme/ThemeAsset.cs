@@ -58,7 +58,97 @@ namespace Nox.CCK.Theme {
 		/// <summary>Id of the theme, stored in the settings.</summary>
 		public string id = "nox";
 
+		/// <summary>Accent of the theme, the base of the tokens published to the stylesheet.</summary>
+		public Color accent = Accent;
+
 		public List<Swap> colors = new();
+
+		/// <summary>
+		/// Named values of the theme, overriding the variables of the active stylesheet.
+		/// <para>
+		/// This is the keyed path: an element asks for <c>@color/surface</c> and the active theme decides what it
+		/// is. The legacy <see cref="colors"/> swaps are kept for the prefab UI, which is authored with literal
+		/// colours; the declarative UI never needs them.
+		/// </para>
+		/// </summary>
+		public List<UiStyleVariable> variables = new();
+
+		public bool TryGet(string key, out UiStyleValue value) {
+			if (!string.IsNullOrEmpty(key)) {
+				for (var i = 0; i < variables.Count; i++) {
+					var variable = variables[i];
+
+					if (variable?.value == null || !string.Equals(variable.key, key, StringComparison.OrdinalIgnoreCase))
+						continue;
+
+					value = variable.value;
+					return true;
+				}
+			}
+
+			value = null;
+			return false;
+		}
+
+		public void SetStyle(string key, UiStyleValue value) {
+			if (string.IsNullOrEmpty(key) || value == null)
+				return;
+
+			for (var i = 0; i < variables.Count; i++) {
+				if (!string.Equals(variables[i].key, key, StringComparison.OrdinalIgnoreCase))
+					continue;
+
+				variables[i].value = value;
+				return;
+			}
+
+			variables.Add(new UiStyleVariable(key, value));
+		}
+
+		public void SetStyle(string key, Color value)
+			=> SetStyle(key, UiStyleValue.OfColor(value));
+
+		public void SetStyle(string key, float value)
+			=> SetStyle(key, UiStyleValue.OfNumber(value));
+
+		/// <summary>
+		/// Publishes the tokens of the theme (accent, surfaces, text) to see <see cref="variables"/>, so a declarative
+		/// screen written against the stylesheet follows the theme without knowing it.
+		/// </summary>
+		public void RefreshTokens() {
+			SetStyle("color/accent", accent);
+			SetStyle("color/accent-soft", Color.Lerp(accent, Color.white, 0.35f));
+			SetStyle("color/accent-bright", accent);
+			SetStyle("color/accent-deep", Color.Lerp(accent, Color.black, 0.4f));
+			SetStyle("color/surface", Map(Surface));
+			SetStyle("color/surface-deep", Map(DeepSurface));
+			SetStyle("color/surface-hover", Map(HoverSurface));
+			SetStyle("color/surface-pressed", Map(PressedSurface));
+			SetStyle("color/overlay", Map(OverlaySurface));
+			SetStyle("color/wash", Map(ContainerSurface));
+			SetStyle("color/hover-surface", Map(HoverSurface));
+			SetStyle("color/pressed-surface", Map(PressedSurface));
+			SetStyle("color/accent-wash", new Color(accent.r, accent.g, accent.b, 0.149f));
+
+			var ink = Map(Ink, glyph: true);
+			var tint = Tint(Color.white, accent);
+			SetStyle("color/text", ink);
+			SetStyle("color/text-strong", ink);
+			SetStyle("color/text-muted", Color.Lerp(ink, Map(OverlaySurface), 0.45f));
+			SetStyle("color/outline", new Color(tint.r * 0.4f, tint.g * 0.4f, tint.b * 0.4f, 0.125f));
+			SetStyle("color/control", new Color(ink.r, ink.g, ink.b, 0.05f));
+			SetStyle("color/control-hover", new Color(ink.r, ink.g, ink.b, 0.12f));
+			SetStyle("color/control-active", new Color(ink.r, ink.g, ink.b, 0.102f));
+			SetStyle("color/control-pressed", new Color(ink.r, ink.g, ink.b, 0.149f));
+			SetStyle("color/control-inverse", new Color(1f - ink.r, 1f - ink.g, 1f - ink.b, 0.05f));
+			SetStyle("color/hover", new Color(ink.r, ink.g, ink.b, 0.012f));
+			SetStyle("color/panel", tint);
+
+			var row = Map(Ink);
+			SetStyle("color/row", new Color(row.r, row.g, row.b, 0.753f));
+			SetStyle("color/divider", Map(HeaderSurface));
+			SetStyle("color/divider-muted", new Color(ink.r, ink.g, ink.b, 0.2f));
+		}
 
 		/// <summary>
 		/// Grey a monochrome theme pulls the colours it has no swap for: 0 for black, 1 for white, and a negative value
@@ -136,6 +226,12 @@ namespace Nox.CCK.Theme {
 
 		/// <summary>Soft variation of the accent, used for the washes behind a hovered item.</summary>
 		public static readonly Color SoftAccent = new(0.392f, 0.584f, 0.929f, 1f);
+
+		/// <summary>
+		/// Dark variation of the accent, used by the filled parts of the controls (the bar of a slider, the track
+		/// of a switch that is on): at the plain accent they read as a highlight instead of a filled control.
+		/// </summary>
+		public static readonly Color DeepAccent = new(0.075f, 0.353f, 0.572f, 1f);
 
 		/// <summary>Second accent, used by the highlights of the radial menu.</summary>
 		public static readonly Color BrightAccent = new(0f, 0.600f, 1f, 1f);
@@ -265,6 +361,7 @@ namespace Nox.CCK.Theme {
 			theme.Add(Scrim, NightPanel, alphaMin: 0.85f);
 			theme.Add(Ink, NightEdge, alphaMax: 0.5f);
 			theme.Add(Ink, NightSurface);
+			theme.RefreshTokens();
 			return theme;
 		}
 
@@ -280,6 +377,7 @@ namespace Nox.CCK.Theme {
 			theme.Add(Ink, DaySurface);
 			theme.Add(Handle, new Color(0.55f, 0.55f, 0.57f, 1f));
 			theme.ink = DayInk;
+			theme.RefreshTokens();
 			return theme;
 		}
 
@@ -304,12 +402,15 @@ namespace Nox.CCK.Theme {
 			theme.name = $"[Theme_{id}]";
 			theme.hideFlags = HideFlags.DontSave;
 			theme.id = id;
+			theme.accent = accent;
 			theme.background = background;
 			theme.tone = tone ?? -1f;
 			theme.sweep = sweep;
 
-			if (accent == Accent)
+			if (accent == Accent) {
+				theme.RefreshTokens();
 				return theme;
+			}
 
 			theme.background = background
 				? background.Adapt(accent)
@@ -322,8 +423,10 @@ namespace Nox.CCK.Theme {
 
 			theme.Add(Highlight, new Color(accent.r * HIGHLIGHT_GAIN, accent.g * HIGHLIGHT_GAIN, accent.b * HIGHLIGHT_GAIN, 1f));
 
-			if (tone.HasValue)
+			if (tone.HasValue) {
+				theme.RefreshTokens();
 				return theme;
+			}
 
 			theme.Add(Surface, Tint(Surface, accent));
 			theme.Add(DeepSurface, Tint(DeepSurface, accent));
@@ -333,6 +436,7 @@ namespace Nox.CCK.Theme {
 			theme.Add(HeaderSurface, Tint(HeaderSurface, accent));
 			theme.Add(OverlaySurface, Tint(OverlaySurface, accent));
 
+			theme.RefreshTokens();
 			return theme;
 		}
 

@@ -54,6 +54,65 @@ namespace Nox.CCK.Theme {
 		public static ThemeAsset Current
 			=> Find(_current) ?? _untouched;
 
+		private static UiStyleSheet _stylesheet;
+
+		/// <summary>
+		/// Root stylesheet: the default value of every key a theme can override. A mod can replace it with its own
+		/// asset (see <see cref="UiStyleSheet"/>), the built-in one is created in code.
+		/// </summary>
+		public static UiStyleSheet Stylesheet {
+			get => _stylesheet ??= UiStyleSheet.Builtin();
+			set {
+				_stylesheet = value;
+				ApplyAll();
+				OnThemeChanged.Invoke(_current);
+			}
+		}
+
+		/// <summary>
+		/// Value of a stylesheet key for the theme in use: the theme first, then the root stylesheet, then
+		/// nothing. A <see cref="UiStyleKind.Localized"/> value is resolved with the packs of the moment, and a
+		/// <see cref="UiStyleKind.Style"/> one gives its list of properties.
+		/// </summary>
+		public static bool TryGetStyleValue(string key, out UiStyleValue value) {
+			value = null;
+
+			if (string.IsNullOrEmpty(key))
+				return false;
+
+			return Current.TryGet(key, out value) || Stylesheet.TryGet(key, out value);
+		}
+
+		public static bool TryGetStyle(string key, out object value) {
+			value = null;
+
+			if (!TryGetStyleValue(key, out var styled))
+				return false;
+
+			value = Resolve(styled);
+			return value != null;
+		}
+
+		public static object GetStyle(string key, object fallback = null)
+			=> TryGetStyle(key, out var value) ? value : fallback;
+
+		public static bool TryGetColor(string key, out Color color) {
+			if (TryGetStyle(key, out var value) && value is Color resolved) {
+				color = resolved;
+				return true;
+			}
+
+			color = default;
+			return false;
+		}
+
+		private static object Resolve(UiStyleValue value)
+			=> value.kind switch {
+				UiStyleKind.Localized => Language.LanguageManager.Get(value.text),
+				UiStyleKind.Style     => value.properties,
+				_                     => value.Value
+			};
+
 		/// <summary>
 		/// Themes every install has. Kept as one set so that the editor panel edits the very themes the
 		/// manager reads, instead of copies that would be thrown away.
