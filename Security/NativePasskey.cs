@@ -15,9 +15,9 @@ namespace Nox.CCK.Security {
 	/// keeps the module loaded for the rest of the process.
 	/// </summary>
 	internal sealed class NativePasskey {
-		internal const string Library = "nox_passkey";
+		internal const string LIBRARY = "nox_passkey";
 
-		private const string Tag = nameof(NativePasskey);
+		private const string TAG = nameof(NativePasskey);
 
 		[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 		private delegate int Available();
@@ -109,16 +109,16 @@ namespace Nox.CCK.Security {
 			if (_libs == null) {
 				Logger.LogDebug(
 					"The passkey plugin has no library API: create the instance with Passkey.Create.",
-					tag: Tag
+					tag: TAG
 				);
 
 				return false;
 			}
 
 			try {
-				_libs.Load(Library);
+				_libs.Load(LIBRARY);
 			} catch (Exception exception) {
-				Logger.LogDebug($"The passkey plugin is not available: {exception.Message}", tag: Tag);
+				Logger.LogDebug($"The passkey plugin is not available: {exception.Message}", tag: TAG);
 
 				return false;
 			}
@@ -136,13 +136,13 @@ namespace Nox.CCK.Security {
 				&& _free != null;
 
 			if (!_loaded)
-				Logger.LogWarning("The passkey plugin does not export the functions it should.", tag: Tag);
+				Logger.LogWarning("The passkey plugin does not export the functions it should.", tag: TAG);
 
 			return _loaded;
 		}
 
 		private T Bind<T>(string name) where T : Delegate {
-			var pointer = _libs.GetSymbol(Library, name);
+			var pointer = _libs.GetSymbol(LIBRARY, name);
 
 			return pointer == IntPtr.Zero
 				? null
