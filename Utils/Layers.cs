@@ -37,15 +37,29 @@ namespace Nox.CCK.Utils {
 		/// <summary>Layer a grabbable takes while a hand holds it.</summary>
 		public const string Grabbing = "Grabbing";
 
+		/// <summary>Layer of the body of the local avatar.</summary>
+		public const string LocalAvatar = "LocalAvatar";
+
+		/// <summary>Layer of the body of an avatar that is not the local one.</summary>
+		public const string RemoteAvatar = "RemoteAvatar";
+
+		/// <summary>Layer of the self body the local hand collides with.</summary>
+		public const string HandPlayer = "HandPlayer";
+
 		/// <summary>Layers the Nox runtime looks up by name.</summary>
 		public static readonly string[] Required = { Hand, LocalPlayer, Player, Grabbable, Grabbing };
+
+		/// <summary>Layers a project can define: the engine keeps 32 of them, 0 to 31.</summary>
+		public const int COUNT = 32;
 
 		#if UNITY_EDITOR
 		/// <summary>Creates the <see cref="Required"/> layers that are missing.</summary>
 		/// <returns>The names of the layers that were created.</returns>
 		public static string[] EnsureRequired() {
 			var missing = Required.Where(name => !LayerExists(name)).ToArray();
-			return missing.Length > 0 ? CreateLayers(missing) : missing;
+			return missing.Length > 0
+				? CreateLayers(missing)
+				: missing;
 		}
 		#endif
 
@@ -55,7 +69,8 @@ namespace Nox.CCK.Utils {
 		/// <param name="name"></param>
 		/// <returns></returns>
 		public static bool LayerExists(string name)
-			=> !string.IsNullOrEmpty(name) && LayerMask.NameToLayer(name) != -1;
+			=> !string.IsNullOrEmpty(name)
+				&& LayerMask.NameToLayer(name) != -1;
 
 		/// <summary>
 		/// Checks if layers with the specified names exist in the project.
@@ -63,7 +78,8 @@ namespace Nox.CCK.Utils {
 		/// <param name="names"></param>
 		/// <returns></returns>
 		public static bool LayersExists(string[] names)
-			=> names != null && names.All(LayerExists);
+			=> names != null
+				&& names.All(LayerExists);
 
 		/// <summary>
 		/// Creates layers with the specified names
@@ -142,7 +158,9 @@ namespace Nox.CCK.Utils {
 		/// <param name="mask">Mask to inspect.</param>
 		/// <param name="layer">Layer index.</param>
 		public static bool Contains(this LayerMask mask, int layer)
-			=> layer >= 0 && layer < 32 && (mask.value & (1 << layer)) != 0;
+			=> layer >= 0
+				&& layer < COUNT
+				&& (mask.value & (1 << layer)) != 0;
 
 		/// <summary>Whether a named layer is part of a mask (false when the layer does not exist).</summary>
 		/// <param name="mask">Mask to inspect.</param>
@@ -154,7 +172,9 @@ namespace Nox.CCK.Utils {
 		/// <param name="mask">Mask bits to inspect.</param>
 		/// <param name="layer">Layer index.</param>
 		public static bool Contains(int mask, int layer)
-			=> layer >= 0 && layer < 32 && (mask & (1 << layer)) != 0;
+			=> layer >= 0
+				&& layer < COUNT
+				&& (mask & (1 << layer)) != 0;
 
 		/// <summary>
 		/// Gets a dictionary of all defined layers in the project,
@@ -181,7 +201,7 @@ namespace Nox.CCK.Utils {
 		public static Dictionary<string, int> GetLayers() {
 			var results = new Dictionary<string, int>();
 
-			for (var i = 0; i < 32; i++) {
+			for (var i = 0; i < Count; i++) {
 				var name = LayerMask.LayerToName(i);
 				if (!string.IsNullOrEmpty(name))
 					results.Add(name, i);
@@ -196,7 +216,9 @@ namespace Nox.CCK.Utils {
 		/// are left out of the layer lists offered to the user (see <see cref="GetVisibleLayers"/>).
 		/// </summary>
 		public static readonly string[] HiddenLayers = {
-			"TransparentFX", "Ignore Raycast", "Water"
+			"TransparentFX",
+			"Ignore Raycast",
+			"Water"
 		};
 
 		/// <summary>
