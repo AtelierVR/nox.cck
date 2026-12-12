@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Text;
 using UnityEngine;
 
 namespace Nox.CCK.Utils {
@@ -52,11 +53,11 @@ namespace Nox.CCK.Utils {
 			=> Write((short)value);
 
 		public bool Write(string value) {
-			var encoded = System.Text.Encoding.UTF8.GetBytes(value);
-			EnsureCapacity(2 + encoded.Length);
-			Write((ushort)encoded.Length);
-			foreach (var b in encoded)
-				Data[Offset++] = b;
+			var count = Encoding.UTF8.GetByteCount(value);
+			EnsureCapacity(2 + count);
+			Write((ushort)count);
+			Encoding.UTF8.GetBytes(value, 0, value.Length, Data, Offset);
+			Offset += (ushort)count;
 			if (Offset > Length)
 				Length = Offset;
 			return true;
@@ -208,7 +209,7 @@ namespace Nox.CCK.Utils {
 			var length = ReadUShort();
 			if (Offset + length > this.Length)
 				return string.Empty;
-			var value = System.Text.Encoding.UTF8.GetString(Data, Offset, length);
+			var value = Encoding.UTF8.GetString(Data, Offset, length);
 			Offset += length;
 			return value;
 		}
@@ -312,7 +313,9 @@ namespace Nox.CCK.Utils {
 		public void Clear() {
 			Offset = 0;
 			Length = 0;
-			Data   = new byte[ 1024 ];
+
+			if (Data == null || Data.Length == 0)
+				Data = new byte[1024];
 		}
 
 		public bool Write(Buffer buffer) {
