@@ -73,15 +73,6 @@ namespace Nox.CCK.Utils {
 			// Constructor privé pour le singleton
 		}
 
-#if UNITY_EDITOR
-		[InitializeOnLoadMethod]
-		private static void EditorInit() {
-			Init();
-			IsInitialized = true;
-			ApplyConsoleStackTraceSettings();
-			HookUnityLogs();
-		}
-
 		/// <summary>
 		/// Logs get no Unity stack trace: its first frames are always Debug.Log and this class, and stripping
 		/// them needs the console "Strip logging callstack" preference. The message carries
@@ -96,6 +87,24 @@ namespace Nox.CCK.Utils {
 				ULogger.LogWarning($"[Logger] Could not change the console stack trace setting: {e.Message}");
 			}
 		}
+
+		/// <summary>Levels whose console line carries the filtered trace (<c>Editor</c> only exists in the editor).</summary>
+		private static bool IsTraceLevel(LogType type)
+#if UNITY_EDITOR
+			=> type is LogType.Log or LogType.Debug or LogType.Editor;
+#else
+			=> type is LogType.Log or LogType.Debug;
+#endif
+
+#if UNITY_EDITOR
+		[InitializeOnLoadMethod]
+		private static void EditorInit() {
+			Init();
+			IsInitialized = true;
+			ApplyConsoleStackTraceSettings();
+			HookUnityLogs();
+		}
+
 
 		[MenuItem("Nox/Logger/Open Latest Log")]
 		private static void OpenLatestLog() {
@@ -638,7 +647,7 @@ namespace Nox.CCK.Utils {
 				if (!echo)
 					return;
 
-				var trace = type is LogType.Log or LogType.Debug or LogType.Editor
+				var trace = IsTraceLevel(type)
 					? FormatTrace(frames, links: true)
 					: null;
 				var parsed = ConsoleMessage(ParseToString(entry), trace, type);
@@ -762,7 +771,7 @@ namespace Nox.CCK.Utils {
 		/// (and only for the levels whose message carries it).
 		/// </summary>
 		private static string ConsoleMessage(string parsed, string trace, LogType type) {
-			if (trace == null || type is not (LogType.Log or LogType.Debug or LogType.Editor))
+			if (trace == null || !IsTraceLevel(type))
 				return parsed;
 
 			return new StringBuilder(parsed.Length + trace.Length + 1)
