@@ -3,8 +3,7 @@
   "rootNamespace": "",
   "references": [
     "UniTask",
-    "Unity.TextMeshPro"
-  ],
+    "Unity.TextMeshPro"],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": false,
