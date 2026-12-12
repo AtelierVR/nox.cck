@@ -1,12 +1,11 @@
-using Nox.CCK.Utils;
 using UnityEngine;
 
-namespace Nox.Search {
+namespace Nox.CCK.Sources {
 	/// <summary>
 	/// The image of a search result: either a remote url (downloaded lazily through a
 	/// network image component, size aware and cached) or an already loaded
 	/// <see cref="Texture2D"/>.
-	/// Is a <see cref="Sources"/> holding a <see cref="string"/> and/or a <see cref="Texture2D"/>.
+	/// Is a <see cref="Nox.CCK.Sources.Sources"/> holding a <see cref="string"/> and/or a <see cref="Texture2D"/>.
 	/// </summary>
 	public class ImageSource : Sources {
 		public ImageSource(string url = null, Texture2D texture = null) : base(url, texture) { }

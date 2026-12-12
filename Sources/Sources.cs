@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 
-namespace Nox.CCK.Utils {
+namespace Nox.CCK.Sources {
 	/// <summary>
 	/// Holds a value coming from one of several sources: the values are stored in a list
 	/// and retrieved by their type (see <see cref="Is{T}"/> / <see cref="TryGet{T}"/>).

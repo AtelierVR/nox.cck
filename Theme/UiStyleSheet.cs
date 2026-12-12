@@ -296,6 +296,7 @@ namespace Nox.CCK.Theme {
 			sheet.Set("number/header-gap", 17f);
 			sheet.Set("number/width-action", 150f);
 			sheet.Set("number/height-action", 100f);
+			sheet.Set("number/ppum", UiDensity.BASE);
 			sheet.Set("number/size-icon-tile", 48f);
 			sheet.Set("number/height-banner", 157.33f);
 			sheet.Set("number/size-avatar", 128f);

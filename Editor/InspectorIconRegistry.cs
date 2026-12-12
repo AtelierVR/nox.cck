@@ -92,13 +92,13 @@ namespace Nox.CCK.Editor {
 		}
 
 		/// <summary>The <c>Icon</c> of an editor instance, or <c>null</c> when it declares none.</summary>
-		private static Nox.Search.ResourceTextureSource SourceOf(UnityEditor.Editor editor, Type type) {
+		private static Nox.CCK.Sources.ResourceTextureSource SourceOf(UnityEditor.Editor editor, Type type) {
 			var property = type.GetProperty("Icon", BindingFlags.Instance | BindingFlags.NonPublic);
 			if (property == null)
 				return null;
 
 			try {
-				return property.GetValue(editor) as Nox.Search.ResourceTextureSource;
+				return property.GetValue(editor) as Nox.CCK.Sources.ResourceTextureSource;
 			} catch (Exception) {
 				// An editor whose Icon throws without a target simply gets no icon here; the inspector still does.
 				return null;
