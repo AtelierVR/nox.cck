@@ -215,11 +215,11 @@ namespace Nox.CCK.Network {
 
 		private static byte[] SerializeObject(object obj) {
 			try {
+				#pragma warning disable SYSLIB0011
 				using var stream    = new MemoryStream();
 				var       formatter = new BinaryFormatter();
-				#pragma warning disable SYSLIB0011 // Type or member is obsolete
 				formatter.Serialize(stream, obj);
-				#pragma warning restore SYSLIB0011 // Type or member is obsolete
+				#pragma warning restore SYSLIB0011
 				return stream.ToArray();
 			} catch {
 				// Fallback to ToString if binary serialization fails
@@ -710,11 +710,11 @@ namespace Nox.CCK.Network {
 
 		private static object DeserializeObject(byte[] data, Type objectType) {
 			try {
+				#pragma warning disable SYSLIB0011
 				using var stream    = new MemoryStream(data);
 				var       formatter = new BinaryFormatter();
-				#pragma warning disable SYSLIB0011 // Type or member is obsolete
 				return formatter.Deserialize(stream);
-				#pragma warning restore SYSLIB0011 // Type or member is obsolete
+				#pragma warning restore SYSLIB0011
 			} catch {
 				// Fallback: try to parse as string if it's a simple type
 				var str = Encoding.UTF8.GetString(data);
