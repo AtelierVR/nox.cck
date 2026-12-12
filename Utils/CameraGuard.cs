@@ -58,6 +58,12 @@ namespace Nox.CCK.Utils {
 		private static float _nextScan;
 		private static int _lastCameraCount = -1;
 
+		/// <summary>Buffer de scan réutilisé : <c>Camera.allCameras</c> allouait un tableau par frame.</summary>
+		private static Camera[] _cameraBuffer = new Camera[16];
+
+		/// <summary>Liste de travail réutilisée par <see cref="RestoreAllowed"/> et <see cref="Prune"/>.</summary>
+		private static readonly List<Camera> _scratch = new();
+
 		/// <summary>Intervalle minimal (secondes) entre deux balayages de sécurité.</summary>
 		private const float ScanInterval = 1f;
 
@@ -288,15 +294,18 @@ namespace Nox.CCK.Utils {
 			// On rescanne immédiatement quand le nombre de caméras actives change (apparition d'une
 			// caméra étrangère), sinon au plus une fois par <see cref="ScanInterval"/>.
 			var count = Camera.allCamerasCount;
-			var now = Time.unscaledTime;
+			var now   = Time.unscaledTime;
 			if (count == _lastCameraCount && now < _nextScan)
 				return;
 			_lastCameraCount = count;
-			_nextScan = now + ScanInterval;
+			_nextScan        = now + ScanInterval;
 
-			var cameras = Camera.allCameras;
-			for (var i = 0; i < cameras.Length; i++)
-				Neutralize(cameras[i]);
+			if (_cameraBuffer.Length < count)
+				_cameraBuffer = new Camera[Mathf.NextPowerOfTwo(count)];
+
+			var filled = Camera.GetAllCameras(_cameraBuffer);
+			for (var i = 0; i < filled; i++)
+				Neutralize(_cameraBuffer[i]);
 		}
 
 		private static void OnBeginCameraRendering(ScriptableRenderContext _, Camera cam)
@@ -403,10 +412,15 @@ namespace Nox.CCK.Utils {
 		/// (rendu hors écran, tag CameraGuard) au retour.
 		/// </summary>
 		private static void RestoreAllowed() {
-			if (_originals.Count > 0)
-				foreach (var cam in new List<Camera>(_originals.Keys))
-					if (!cam || IsAllowed(cam))
-						Restore(cam);
+			if (_originals.Count > 0) {
+				_scratch.Clear();
+				foreach (var pair in _originals)
+					if (!pair.Key || IsAllowed(pair.Key))
+						_scratch.Add(pair.Key);
+
+				for (var i = 0; i < _scratch.Count; i++)
+					Restore(_scratch[i]);
+			}
 
 			Prune();
 		}
@@ -418,10 +432,16 @@ namespace Nox.CCK.Utils {
 			_roots.RemoveAll(root => !root);
 			_neutralized.RemoveWhere(cam => !cam);
 
-			if (_originals.Count > 0)
-				foreach (var cam in new List<Camera>(_originals.Keys))
-					if (!cam)
-						_originals.Remove(cam);
+			if (_originals.Count == 0)
+				return;
+
+			_scratch.Clear();
+			foreach (var pair in _originals)
+				if (!pair.Key)
+					_scratch.Add(pair.Key);
+
+			for (var i = 0; i < _scratch.Count; i++)
+				_originals.Remove(_scratch[i]);
 		}
 
 		private static void ReleaseOffscreen() {
