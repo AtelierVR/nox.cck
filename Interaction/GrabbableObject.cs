@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Events;
 
 namespace Nox.CCK.Interaction {
 	/// <summary>
@@ -112,10 +113,10 @@ namespace Nox.CCK.Interaction {
 		private Vector3 _releaseVelocity;
 
 		/// <summary>A grabber just took the object.</summary>
-		public event Action<IGrabber> Grabbed;
+		public readonly UnityEvent<IGrabber> Grabbed = new();
 
 		/// <summary>A grabber just let the object go.</summary>
-		public event Action<IGrabber> Released;
+		public readonly UnityEvent<IGrabber> Released = new();
 
 		/// <summary>How the object follows its grabber.</summary>
 		public GrabMode Mode {
@@ -221,7 +222,7 @@ namespace Nox.CCK.Interaction {
 
 			_holders.Add(grabber);
 			_hasPointPosition = false;
-			Grabbed?.Invoke(grabber);
+			Grabbed.Invoke(grabber);
 		}
 
 		/// <summary>Called right before a grabber lets the object go.</summary>
@@ -247,7 +248,7 @@ namespace Nox.CCK.Interaction {
 			if (throwOnRelease && Body && !Body.isKinematic)
 				Body.linearVelocity = _releaseVelocity;
 
-			Released?.Invoke(grabber);
+			Released.Invoke(grabber);
 		}
 
 		/// <summary>Release the object from every grabber.</summary>
