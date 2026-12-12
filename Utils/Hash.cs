@@ -1,7 +1,22 @@
+using System;
+using System.Buffers;
+using System.Text;
+
 namespace Nox.CCK.Utils {
 	public static class Hash {
-		public static int CRC32(string s)
-			=> CRC32(System.Text.Encoding.UTF8.GetBytes(s));
+		public static int CRC32(string s) {
+			if (string.IsNullOrEmpty(s))
+				return 0;
+
+			Span<byte> stack  = stackalloc byte[MAX_STACK_BYTES];
+			var        bytes  = Utf8(s, stack, out var rented);
+			try {
+				return CRC32(bytes);
+			} finally {
+				if (rented != null)
+					ArrayPool<byte>.Shared.Return(rented);
+			}
+		}
 
 		// The CRC tables are built once: they used to be rebuilt (256 iterations + a 1 KB / 2 KB
 		// allocation) on every call, and CRC32 is called for every log line that carries a tag.
@@ -44,12 +59,15 @@ namespace Nox.CCK.Utils {
 			}
 		}
 
-		public static int CRC32(byte[] data) {
+		public static int CRC32(byte[] data)
+			=> CRC32((ReadOnlySpan<byte>)data);
+
+		public static int CRC32(ReadOnlySpan<byte> data) {
 			unchecked {
 				var table = Crc32Table;
 				var hash  = 0xFFFFFFFF;
-				foreach (var b in data) {
-					var index = (byte)((hash & 0xFF) ^ b);
+				for (var i = 0; i < data.Length; i++) {
+					var index = (byte)((hash & 0xFF) ^ data[i]);
 					hash = (hash >> 8) ^ table[index];
 				}
 
@@ -57,20 +75,55 @@ namespace Nox.CCK.Utils {
 			}
 		}
 
-		public static long CRC64(string s)
-			=> CRC64(System.Text.Encoding.UTF8.GetBytes(s));
+		public static long CRC64(string s) {
+			if (string.IsNullOrEmpty(s))
+				return 0;
 
-		public static long CRC64(byte[] data) {
+			Span<byte> stack  = stackalloc byte[MAX_STACK_BYTES];
+			var        bytes  = Utf8(s, stack, out var rented);
+			try {
+				return CRC64(bytes);
+			} finally {
+				if (rented != null)
+					ArrayPool<byte>.Shared.Return(rented);
+			}
+		}
+
+		public static long CRC64(byte[] data)
+			=> CRC64((ReadOnlySpan<byte>)data);
+
+		public static long CRC64(ReadOnlySpan<byte> data) {
 			unchecked {
 				var table = Crc64Table;
 				var hash  = 0xFFFFFFFFFFFFFFFF;
-				foreach (var b in data) {
-					var index = (byte)((hash & 0xFF) ^ b);
+				for (var i = 0; i < data.Length; i++) {
+					var index = (byte)((hash & 0xFF) ^ data[i]);
 					hash = (hash >> 8) ^ table[index];
 				}
 
 				return (long)(hash ^ 0xFFFFFFFFFFFFFFFF);
 			}
+		}
+
+		/// <summary>Longueur maximale encodée sur la pile ; au-delà, un buffer du pool est loué.</summary>
+		private const int MAX_STACK_BYTES = 256;
+
+		/// <summary>
+		/// Encode <paramref name="s"/> en UTF-8 dans <paramref name="stack"/> ou, au-delà de sa taille, dans un
+		/// buffer loué au pool (rendu par l'appelant via <paramref name="rented"/>).
+		/// </summary>
+		private static ReadOnlySpan<byte> Utf8(string s, Span<byte> stack, out byte[] rented) {
+			rented = null;
+
+			var length = Encoding.UTF8.GetByteCount(s);
+			if (length <= stack.Length) {
+				Encoding.UTF8.GetBytes(s.AsSpan(), stack);
+				return stack.Slice(0, length);
+			}
+
+			rented = ArrayPool<byte>.Shared.Rent(length);
+			Encoding.UTF8.GetBytes(s.AsSpan(), rented);
+			return new ReadOnlySpan<byte>(rented, 0, length);
 		}
 	}
 }
