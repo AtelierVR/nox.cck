@@ -255,6 +255,33 @@ namespace Nox.CCK.Utils {
 				? Format(celsius, Unit.Celsius, UnitDisplay.Short, language)
 				: FormatFrom(celsius, Unit.Celsius, Unit.Fahrenheit, language);
 
+		/// <summary>Resolution written the way a screen is sold: "720p", "1440p", "4K", "8K".</summary>
+		public static string FormatResolution(int width, int height)
+			=> height >= 2160 && width % 960 == 0
+				? width / 960 + "K"
+				: height + "p";
+
+		/// <summary>Angle in degrees, e.g. "60°" ("en") or "12,5°" ("fr").</summary>
+		public static string FormatDegrees(double degrees, int? decimals = null, string language = null)
+			=> FormatNumber(degrees, decimals ?? AutoDecimals(degrees), language) + "°";
+
+		/// <summary>
+		/// Value of a slider written with the digits its step reaches: no decimal for a step of 1, one for 0.1, two
+		/// for 0.01.
+		/// </summary>
+		public static string FormatStep(double value, double step, string language = null)
+			=> FormatNumber(value, DecimalsOf(step), language);
+
+		private static int DecimalsOf(double step) {
+			var magnitude = Math.Abs(step);
+
+			return magnitude >= 1
+				? 0
+				: magnitude >= 0.1
+					? 1
+					: 2;
+		}
+
 		private static string FormatFrom(double value, Unit from, Unit to, string language)
 			=> Format(Convert(value, from, to), to, UnitDisplay.Short, language);
 
