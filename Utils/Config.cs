@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -176,7 +177,7 @@ namespace Nox.CCK.Utils {
 #endif
 
 		public bool Has(string propertyName)
-			=> propertyName != null && Has(propertyName.Split('.'));
+			=> Has(SplitPath(propertyName));
 
 		public bool Has(string[] propertyPathName) {
 			if (!IsUsablePath(propertyPathName))
@@ -203,7 +204,37 @@ namespace Nox.CCK.Utils {
 			=> propertyPathName is { Length: > 0 } && Array.IndexOf(propertyPathName, null) < 0;
 
 		public JToken Get(string propertyName)
-			=> propertyName == null ? null : Get(propertyName.Split('.'));
+			=> Get(SplitPath(propertyName));
+
+		/// <summary>
+		/// Découpage du chemin d'une clé, mémorisé : <c>Split('.')</c> allouait un tableau et une
+		/// sous-chaîne par segment à chaque lecture, et ces getters sont appelés plusieurs fois par frame.
+		/// <para>
+		/// Le cache ne porte que sur la <b>forme</b> de la clé, jamais sur le contenu du fichier : un
+		/// rechargement, un <c>Set</c>, un <c>Remove</c> ou une valeur absente ne l'invalident pas (les
+		/// valeurs sont relues dans <c>_jsonObject</c> à chaque appel). Il est borné pour qu'un mod ou un
+		/// script qui fabrique des clés dynamiques ne puisse pas le faire grossir sans fin, et une clé
+		/// nulle n'y entre pas (elle rend <c>null</c>, ce que <see cref="IsUsablePath"/> écarte).
+		/// </para>
+		/// </summary>
+		private static string[] SplitPath(string propertyName) {
+			if (propertyName == null)
+				return null;
+
+			if (_paths.TryGetValue(propertyName, out var cached))
+				return cached;
+
+			var split = propertyName.Split('.');
+			if (_paths.Count < MAX_CACHED_PATHS)
+				_paths.TryAdd(propertyName, split);
+
+			return split;
+		}
+
+		private static readonly ConcurrentDictionary<string, string[]> _paths = new(StringComparer.Ordinal);
+
+		/// <summary>Nombre de chemins mémorisés au-delà duquel on repart d'un découpage jetable.</summary>
+		private const int MAX_CACHED_PATHS = 256;
 
 		public JToken Get(string[] propertyPathName) {
 			if (!IsUsablePath(propertyPathName))
@@ -226,8 +257,12 @@ namespace Nox.CCK.Utils {
 		public JObject Get()
 			=> _jsonObject;
 
-		public T Get<T>(string propertyName, T defaultValue = default)
-			=> Get(propertyName.Split('.'), defaultValue);
+		public T Get<T>(string propertyName, T defaultValue = default) {
+			var path = SplitPath(propertyName);
+			return path == null
+				? defaultValue
+				: Get(path, defaultValue);
+		}
 
 		public T Get<T>(string[] propertyPathName, T defaultValue = default) {
 			var token = Get(propertyPathName);
